@@ -1393,6 +1393,12 @@
       var pr = computeProgress();
       return pr.idx === 0 && Math.abs(pr.frac) < 0.02;
     },
+    /* glide back to the first project (logo click while scrolled down) */
+    toTop: function () {
+      if (!state.items.length) return;
+      springTo(isInfinite() ? globalForIdx(0) : 0);
+      state.lastInputT = performance.now();
+    },
     /* kill momentum + any pending snap (the reel intro took the wheel over) */
     stop: function () {
       state.velY = 0;

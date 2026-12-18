@@ -6,15 +6,17 @@
    (row = floor(k / perRow), perRow = ceil(n / rows)).
 
    Tiles are dimmed/blurred (the gallery's own "inactive" treatment) until
-   hovered, where they snap sharp and scale. Hover surfaces the project's
-   title / mini / tags CENTERED over the tile.
+   hovered, where they snap sharp and scale. Hover shows the project's
+   title / mini / tags in ONE fixed info block (#gal-info-fixed) whose text
+   swaps with the hovered tile.
 
    Reads config from globals set in index.html applyTweaks():
      GALR_ROWS, GALR_THUMB_SIZE, GALR_CONFORMITY, GALR_COL_GAP, GALR_ROW_GAP,
      GALR_X, GALR_Y, GALR_ROW_OFFSET, GALR_COL_OFFSET,
      GAL_CONFORM, GAL_ASPECT, GAL_ASPECT_FLIP, GAL_HOVER_SCALE,
      GAL_SCROLL_SPEED, GAL_SCROLL_SMOOTHING,
-     GAL_INFO_* , projects, activeFilters, PROJECT_ORDER, PROJECT_HIDDEN
+     GALR_HALIGN, GALR_JUSTIFY, GAL_INFO_* (PX/PY/W = the one fixed info
+     block), projects, activeFilters, PROJECT_ORDER, PROJECT_HIDDEN
    Exposes window.GalleryDisplay.{build, relayout, destroy, scaleFactor,
    refreshInfo}. Shares window.__thumbRatioCache with list-gallery.js.
    ====================================================================== */
@@ -330,16 +332,33 @@
       + '</div>';
   }
 
-  var openInfo = null;   /* the .gal-info element currently open */
-  var openId   = null;
+  /* INFO TEXT — ONE block in a fixed place (Gallery Display → Info text →
+     Position: X from the content section's left edge, Y from the window top,
+     Width; text Align). Hovering a tile swaps in that project's title / mini /
+     tags; leaving the tiles fades it out. It lives beside #gallery-stage (not
+     inside the horizontally scrolling grid), so it stays put while the grid
+     scrolls. */
+  var openId = null;
+  function infoEl() {
+    var el = document.getElementById('gal-info-fixed');
+    if (!el) {
+      var stage = stageEl();
+      if (!stage || !stage.parentNode) return null;
+      el = document.createElement('div');
+      el.id = 'gal-info-fixed';
+      el.className = 'gal-info-fixed';
+      el.setAttribute('aria-live', 'polite');
+      stage.parentNode.insertBefore(el, stage.nextSibling);
+    }
+    return el;
+  }
 
-  /* Align an overflowing single line (a title/word WIDER than the tile) to the
+  /* Align an overflowing single line (a title/word WIDER than the block) to the
      chosen edge. CSS text-align is ignored by browsers once a single unbreakable
      word overflows its box — it always spills off the END (right, in LTR) no
      matter the alignment. So for the overflow case we pin text-align:left and
      push the line with a negative text-indent so its correct edge meets the box
-     edge (right → shift fully left; centre → half). text-indent (not transform)
-     keeps the element BOX unchanged. */
+     edge (right → shift fully left; centre → half). */
   function fitGalInfoText(info) {
     if (!info) return;
     var a = window.GAL_INFO_ALIGN || 'center';
@@ -357,86 +376,43 @@
     }
   }
 
-  /* per-project X/Y nudge of the info block (on top of the global --gal-info-x/y),
-     scaled with the responsive factor so it tracks the shrinking tile */
-  function applyInfoPos(info, id) {
-    var pos = (window.GAL_INFO_POS || {})[id] || {};
-    var sc = scaleFactor();
-    info.style.setProperty('--gi-px', ((Number(pos.x) || 0) * sc) + 'px');
-    info.style.setProperty('--gi-py', ((Number(pos.y) || 0) * sc) + 'px');
-  }
-  function makeInfo(p) {
-    var info = document.createElement('div');
-    info.className = 'gal-info';
-    info.setAttribute('data-info-for', p.id);
-    info.innerHTML = infoInnerHTML(p);
-    return info;
-  }
-
-  /* Show the project title + mini + tags CENTERED OVER the hovered thumbnail
-     (fades in; no sliding / reflow). Appended INTO the .gal-item so it overlays
-     exactly that tile. In always-show mode the info is already present, so
-     hover is a no-op. */
   function showInfo(item) {
-    if (window.GAL_INFO_ALWAYS) return;
     var id = item.dataset.id;
-    if (openId === id && openInfo) return;
-    hideInfo(true);
-    var p = getById(id);
-    if (!p) return;
-    var info = makeInfo(p);
-    item.appendChild(info);
-    item.classList.add('has-info');
-    void info.offsetHeight;          /* reflow so the fade transition runs */
+    var info = infoEl();
+    if (!info) return;
+    if (openId !== id) {
+      var p = getById(id);
+      if (!p) return;
+      info.innerHTML = infoInnerHTML(p);
+      openId = id;
+      fitGalInfoText(info);
+    }
     info.classList.add('show');
-    openInfo = info; openId = id;
-    applyInfoPos(info, id);          /* per-project offset */
-    fitGalInfoText(info);
   }
 
   function hideInfo(instant) {
-    if (window.GAL_INFO_ALWAYS) return;   /* persistent info — never hover-hide */
-    var info = openInfo;
-    openInfo = null; openId = null;
+    var info = document.getElementById('gal-info-fixed');
+    openId = null;
     if (!info) return;
-    var item = info.parentNode;
-    if (item && item.classList) item.classList.remove('has-info');
-    if (instant) { info.remove(); return; }
-    info.classList.remove('show');
-    info.addEventListener('transitionend', function te(e) {
-      if (e.propertyName !== 'opacity') return;
-      info.removeEventListener('transitionend', te);
-      info.remove();
-    });
+    if (instant) {
+      info.style.transition = 'none';
+      info.classList.remove('show');
+      void info.offsetHeight;
+      info.style.transition = '';
+    } else {
+      info.classList.remove('show');
+    }
   }
 
-  /* ALWAYS-SHOW + per-project offsets. Rebuilds/reconciles the persistent info
-     blocks (or removes them when the toggle is off) and re-applies offsets to
-     whatever info is currently on screen. */
+  /* re-render the open block after a tweak (part toggles, sizes, align) */
   function refreshInfo() {
-    var grid = document.getElementById('gallery-grid');
-    if (!grid) return;
-    if (window.GAL_INFO_ALWAYS) {
-      /* drop any transient hover info first */
-      openInfo = null; openId = null;
-      grid.querySelectorAll('.gal-info:not(.gal-info-always)').forEach(function (el) {
-        var it = el.parentNode; el.remove(); if (it) it.classList.remove('has-info');
-      });
-      grid.querySelectorAll('.gal-item').forEach(function (item) {
-        var p = getById(item.dataset.id); if (!p) return;
-        var info = item.querySelector(':scope > .gal-info.gal-info-always');
-        if (!info) { info = makeInfo(p); info.classList.add('gal-info-always', 'show'); item.appendChild(info); item.classList.add('has-info'); }
-        else { info.innerHTML = infoInnerHTML(p); }
-        applyInfoPos(info, p.id);
-        fitGalInfoText(info);
-      });
-    } else {
-      grid.querySelectorAll('.gal-info.gal-info-always').forEach(function (el) {
-        var it = el.parentNode; el.remove(); if (it) it.classList.remove('has-info');
-      });
-      /* re-apply offset to a live hover info */
-      if (openInfo && openId) { applyInfoPos(openInfo, openId); fitGalInfoText(openInfo); }
+    var info = document.getElementById('gal-info-fixed');
+    if (!info) return;
+    if (openId) {
+      var p = getById(openId);
+      if (p) info.innerHTML = infoInnerHTML(p);
     }
+    fitGalInfoText(info);
   }
 
   /* selected conform aspect ratio (w/h), flippable */
@@ -471,6 +447,13 @@
 
   function computeRowMetrics() {
     var scale   = scaleFactor();
+    /* HORIZONTAL ALIGN of the rows (free aspect only; conform = left):
+       left / center / right, or justify — 'spacing' keeps the row height and
+       spreads the extra width between tiles; 'height' keeps the column spacing
+       and scales each row's height so every row spans the same width. */
+    var conformOn = (window.GAL_CONFORM !== false);
+    var halign  = conformOn ? 'left' : (window.GALR_HALIGN || 'left');
+    var justify = (window.GALR_JUSTIFY === 'height') ? 'height' : 'spacing';
     var rows    = Math.max(1, Math.round(num(window.GALR_ROWS, 3)));
     var rowH    = Math.max(40, num(window.GALR_THUMB_SIZE, 200) * scale);
     var colGap  = num(window.GALR_COL_GAP, 24) * scale;   /* horizontal, between tiles */
@@ -479,7 +462,7 @@
     var conformity = Math.max(0, Math.min(1, num(window.GALR_CONFORMITY, 1)));
     return {
       scale: scale, rows: rows, rowH: rowH, colGap: colGap, rowGap: rowGap,
-      conform: conform, conformity: conformity
+      conform: conform, conformity: conformity, halign: halign, justify: justify
     };
   }
   function minRatioOf(vis) { var m = Infinity; vis.forEach(function (p) { var r = ratioFor(p); if (r < m) m = r; }); return isFinite(m) ? m : 1; }
@@ -493,6 +476,56 @@
     var w0 = m.rowH * minR;                        /* equal-width reference */
     var w = w0 + (m.rowH * r - w0) * m.conformity; /* lerp(w0, rowH*r, c) */
     return { w: Math.round(w), h: Math.round(w / r) };
+  }
+
+  /* JUSTIFY BY HEIGHT: scale each row (its tiles keep their aspect + the
+     column spacing) so every row spans the same width — the AVERAGE natural
+     row width, so the gallery keeps roughly its set size (rows narrower than
+     that grow taller, wider ones shrink). Widths are rounded on cumulative
+     positions so each row lands on the target to the pixel. In:
+     rows = [[{w,h},…],…] (float dims); out: the same, scaled + rounded. */
+  function justifyByHeight(rows, m) {
+    var widths = rows.map(function (r) {
+      if (!r.length) return 0;
+      var sum = 0; r.forEach(function (d) { sum += d.w; });
+      return sum + m.colGap * (r.length - 1);
+    });
+    var live = widths.filter(function (w) { return w > 0; });
+    if (!live.length) return rows;
+    var target = live.reduce(function (a, b) { return a + b; }, 0) / live.length;
+    return rows.map(function (r, i) {
+      if (!r.length) return r;
+      var gaps = m.colGap * (r.length - 1);
+      var k = Math.max(0.05, (target - gaps) / Math.max(1, widths[i] - gaps));
+      var acc = 0, prev = 0;
+      return r.map(function (d) {
+        acc += d.w * k;
+        var w = Math.round(acc) - prev; prev = Math.round(acc);
+        return { w: w, h: Math.round(d.h * k) };
+      });
+    });
+  }
+  /* grid-level alignment for the current metrics */
+  function applyAlign(grid, m) {
+    var ai = m.halign === 'center' ? 'center'
+           : m.halign === 'right' ? 'flex-end'
+           : (m.halign === 'justify' && m.justify === 'spacing') ? 'stretch'
+           : 'flex-start';
+    grid.style.alignItems = ai;
+    grid.classList.toggle('just-space', m.halign === 'justify' && m.justify === 'spacing');
+  }
+  /* float dims per row (then justified by height if asked, else rounded) */
+  function layoutRows(rowsOfRatios, m, minR) {
+    var rows = rowsOfRatios.map(function (r) {
+      return r.map(function (ratio) {
+        if (m.conform) return rowDims(ratio, m, minR);
+        var w0 = m.rowH * minR;
+        var w = w0 + (m.rowH * ratio - w0) * m.conformity;
+        return { w: w, h: w / ratio };
+      });
+    });
+    if (!m.conform && m.halign === 'justify' && m.justify === 'height') return justifyByHeight(rows, m);
+    return rows.map(function (r) { return r.map(function (d) { return { w: Math.round(d.w), h: Math.round(d.h) }; }); });
   }
 
   /* offset + position CSS vars (live) */
@@ -510,8 +543,10 @@
        FIXED px distance from the window top (like --filter-y). */
     r.setProperty('--galr-x', (num(window.GALR_X, 40) * scale) + 'px');
     r.setProperty('--galr-y', num(window.GALR_Y, 120) + 'px');
-    r.setProperty('--gal-info-x', (num(window.GAL_INFO_X, 0) * scale) + 'px');
-    r.setProperty('--gal-info-y', (num(window.GAL_INFO_Y, 0) * scale) + 'px');
+    /* the info block: X scales like the rows' X, Y is fixed px from the top */
+    r.setProperty('--gal-info-px', (num(window.GAL_INFO_PX, 93) * scale) + 'px');
+    r.setProperty('--gal-info-py', num(window.GAL_INFO_PY, 180) + 'px');
+    r.setProperty('--gal-info-w',  (num(window.GAL_INFO_W, 600) * scale) + 'px');
     /* info-text sizes scale with the content-section width too (like the tiles)
        so the text keeps its size RELATIVE to the thumbnails as the window scales
        — the composition is maintained. Leading is a ratio, so it's left alone. */
@@ -547,14 +582,18 @@
     grid.style.gap = m.rowGap + 'px';
     grid.style.width = '';   /* content-driven (extends horizontally) */
     grid.style.setProperty('--gal-cgap', m.colGap + 'px');
+    applyAlign(grid, m);
     var rows = m.rows;
     var perRow = Math.max(1, Math.ceil(vis.length / rows));
     var rowHtml = []; for (var rr = 0; rr < rows; rr++) rowHtml[rr] = '';
-    for (var k = 0; k < vis.length; k++) {
-      var p = vis[k], d = rowDims(ratioFor(p), m, minR);
-      var rowIdx = Math.floor(k / perRow);   /* fill L→R across a row, then down */
-      var colIdx = k % perRow;
-      rowHtml[rowIdx] += tileHTML(p, d.w, d.h, (colIdx % 2 === 1) ? 'off-col' : '');
+    var byRow = []; for (var r0 = 0; r0 < rows; r0++) byRow[r0] = [];
+    for (var k0 = 0; k0 < vis.length; k0++) byRow[Math.floor(k0 / perRow)].push(vis[k0]);   /* fill L→R, then down */
+    var dims = layoutRows(byRow.map(function (r) { return r.map(ratioFor); }), m, minR);
+    for (var ri = 0; ri < rows; ri++) {
+      for (var ci = 0; ci < byRow[ri].length; ci++) {
+        var d = dims[ri][ci];
+        rowHtml[ri] += tileHTML(byRow[ri][ci], d.w, d.h, (ci % 2 === 1) ? 'off-col' : '');
+      }
     }
     var out = '';
     for (var r2 = 0; r2 < rows; r2++) {
@@ -579,13 +618,20 @@
     var minR = minRatioOf(vis);
     grid.style.gap = m.rowGap + 'px';
     grid.style.setProperty('--gal-cgap', m.colGap + 'px');
+    applyAlign(grid, m);
     var ratioById = {}; vis.forEach(function (p) { ratioById[p.id] = ratioFor(p); });
+    var tileRows = [], ratioRows = [];
     for (var rr = 0; rr < rowEls.length; rr++) {
       var tiles = rowEls[rr].querySelectorAll('.gal-item');
-      for (var j = 0; j < tiles.length; j++) {
-        var d = rowDims(ratioById[tiles[j].dataset.id] || 1.778, m, minR);
-        tiles[j].style.width = d.w + 'px';
-        var th = tiles[j].querySelector('.gal-thumb'); if (th) th.style.height = d.h + 'px';
+      tileRows.push(tiles);
+      ratioRows.push(Array.prototype.map.call(tiles, function (t) { return ratioById[t.dataset.id] || 1.778; }));
+    }
+    var dims = layoutRows(ratioRows, m, minR);
+    for (var r1 = 0; r1 < tileRows.length; r1++) {
+      for (var j = 0; j < tileRows[r1].length; j++) {
+        var d = dims[r1][j];
+        tileRows[r1][j].style.width = d.w + 'px';
+        var th = tileRows[r1][j].querySelector('.gal-thumb'); if (th) th.style.height = d.h + 'px';
       }
     }
     return true;
@@ -690,7 +736,16 @@
     });
   });
 
-  window.GalleryDisplay = { build: build, relayout: relayout, destroy: destroy, scaleFactor: scaleFactor, refreshInfo: refreshInfo };
+  /* glide back to the start (logo click while scrolled along) */
+  function toStart() {
+    var s = stageEl(); if (!s) return;
+    ensurePos(s);
+    S.mode = 'chase'; S.target = 0; S.vel = 0;
+    startLoop();
+  }
+  function atStart() { var s = stageEl(); return !s || s.scrollLeft <= 2; }
+  window.GalleryDisplay = { build: build, relayout: relayout, destroy: destroy, scaleFactor: scaleFactor, refreshInfo: refreshInfo,
+                            toStart: toStart, atStart: atStart };
 
   /* WHEEL — wheeling ANYWHERE on the home view scrolls the gallery horizontally
      (not the toolbar's own overflow). The delta feeds the spring target.

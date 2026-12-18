@@ -70,39 +70,103 @@
     return !!(el('home-reel') && hv && hv.style.display !== 'none');
   }
 
-  /* ── the reel embed: its URL lives in data-src, so the iframe is only
-     created on the desktop home route (mobile renders its own app and must not
-     load a hidden player). Blanked when we leave home, rebuilt fresh on the
-     way back — same technique as the about-page reel in portfolio.js. */
-  var reelSrc = null;
+  /* ── THE REEL: two sources (Tweaks → Reel → Source, window.REEL_MODE):
+       'embed'    — #home-reel-iframe, URL from window.REEL_EMBED (a Vimeo /
+                    YouTube page or player URL, normalised to an autoplay-muted-
+                    loop player URL by embedURL()).
+       'internal' — #home-reel-video, window.REEL_FILE (path relative to
+                    assets/).
+       'off'      — neither (Show video off): the box / layout stay as they are.
+     Only the active one is ever loaded, and only on the desktop home route
+     (mobile renders its own app and must not load a hidden player). Both are
+     unloaded when we leave home and rebuilt fresh on the way back — same
+     technique as the about-page reel in portfolio.js. */
+  function mode() { return window.REEL_MODE || 'internal'; }
+  function embedURL(u) {
+    u = String(u || '').trim();
+    var m;
+    if ((m = u.match(/vimeo\.com\/(?:video\/)?(\d+)/))) {
+      return 'https://player.vimeo.com/video/' + m[1]
+           + '?autoplay=1&muted=1&loop=1&byline=0&title=0&portrait=0&controls=0&dnt=1';
+    }
+    if ((m = u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([\w-]{6,})/))) {
+      return 'https://www.youtube-nocookie.com/embed/' + m[1]
+           + '?autoplay=1&mute=1&loop=1&playlist=' + m[1] + '&controls=0&modestbranding=1&playsinline=1&rel=0';
+    }
+    return u;
+  }
+  function fileURL() {
+    return 'assets/' + String(window.REEL_FILE || '').split('/').map(encodeURIComponent).join('/');
+  }
   function ensureReel() {
+    var md = mode();
+    if (md === 'embed') { unloadVideo(); ensureIframe(); }
+    else if (md === 'internal') { blankIframe(); ensureVideo(); }
+    else { blankIframe(); unloadVideo(); }
+  }
+  function blankReel() { blankIframe(); unloadVideo(); }
+
+  function ensureIframe() {
     var f = el('home-reel-iframe');
     if (!f) return;
-    if (reelSrc == null) reelSrc = f.getAttribute('src') || f.getAttribute('data-src') || '';
-    if (f.getAttribute('src')) return;
+    var want = embedURL(window.REEL_EMBED);
+    if (!want) return;
+    if (f.getAttribute('src') === want) return;
     var fresh = f.cloneNode(false);
-    fresh.src = reelSrc;
+    fresh.src = want;
     f.replaceWith(fresh);
     S.paused = false;
     syncReelScale();
   }
-  function blankReel() {
+  function blankIframe() {
     var f = el('home-reel-iframe');
     if (!f || !f.getAttribute('src')) return;
-    if (reelSrc == null) reelSrc = f.getAttribute('src') || '';
     var fresh = f.cloneNode(false);
     fresh.removeAttribute('src');
     f.replaceWith(fresh);
   }
-  /* Vimeo's iframe message API — pause the reel once it's fully off-screen so
-     it isn't decoding behind the project section, resume when it returns. */
+  function ensureVideo() {
+    var v = el('home-reel-video');
+    if (!v || !window.REEL_FILE) return;
+    var want = fileURL();
+    if (v.getAttribute('src') !== want) {
+      v.classList.remove('ready');
+      v.muted = true;
+      v.addEventListener('loadeddata', function () { v.classList.add('ready'); }, { once: true });
+      v.setAttribute('preload', 'auto');
+      v.src = want;
+      S.paused = false;
+    }
+    if (!S.paused && v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+  }
+  function unloadVideo() {
+    var v = el('home-reel-video');
+    if (!v || !v.getAttribute('src')) return;
+    try { v.pause(); } catch (e) {}
+    v.removeAttribute('src');
+    v.classList.remove('ready');
+    try { v.load(); } catch (e) {}   /* frees the decoder */
+  }
+  /* pause the reel once it's fully off-screen so it isn't decoding behind the
+     project section, resume when it returns (Vimeo's iframe message API for
+     an embed, play()/pause() for the internal video) */
   function reelPlayback(play) {
     if (S.paused === !play) return;
     S.paused = !play;
+    var md = mode();
+    if (md === 'internal') {
+      var v = el('home-reel-video');
+      if (!v || !v.getAttribute('src')) return;
+      if (play) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+      else { try { v.pause(); } catch (e) {} }
+      return;
+    }
+    if (md !== 'embed') return;
     var f = el('home-reel-iframe');
     if (!f || !f.contentWindow || !f.getAttribute('src')) return;
     try {
       f.contentWindow.postMessage(JSON.stringify({ method: play ? 'play' : 'pause' }), '*');
+      f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: play ? 'playVideo' : 'pauseVideo', args: [] }), '*');
     } catch (e) {}
   }
 
@@ -371,12 +435,30 @@
       if (m) m.classList.remove('is-visible');
     },
     refresh: function () { if (S.on) apply(); else refreshMarker(); },
+    /* source / file / on-off changed (applyTweaks): swap what's loaded */
+    applySource: function () {
+      var sig = mode() + '|' + window.REEL_EMBED + '|' + window.REEL_FILE;
+      if (sig === S.srcSig) return;
+      S.srcSig = sig;
+      if (!S.on) return;
+      S.paused = false;
+      if (S.p < 0.999) ensureReel(); else blankReel();
+    },
     /* play the reel → project-list slide (the down marker's click, and bio
        links in filter mode); no-op once the list is already showing */
     reveal: function () {
       if (!S.on || !active()) return;
       S.dir = 1;
       S.target = 1;
+      if (window.ListGallery && window.ListGallery.stop) window.ListGallery.stop();
+      start();
+    },
+    /* slide the project section away and the reel back down (logo click with
+       the list already at its top) */
+    toReel: function () {
+      if (!S.on || !active()) return;
+      S.dir = -1;
+      S.target = 0;
       if (window.ListGallery && window.ListGallery.stop) window.ListGallery.stop();
       start();
     },

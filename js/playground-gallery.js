@@ -27,7 +27,7 @@
    its playbackRate up / down (smooth start + stop) and only THAT canvas updates.
 
    Reads globals: PG_SPEED (H), PG_VSPEED, PG_ROWS, PG_HGAP, PG_VGAP, PG_THUMB_H,
-   PG_CONFORMITY, PG_SCROLL_MODE, PG_ORDER, PG_ROW_OFFSET, PG_PUSH,
+   PG_CONFORMITY, PG_SCROLL_MODE, PG_ORDER, PG_ROW_OFFSET, PG_PUSH, PG_PUSH_DIR,
    PG_HOVER_SCALE, PG_HOVER_PAUSE, PG_HOVER_PLAY + constants PG_PAD, PG_REF_H,
    PG_HEIGHT_SPREAD, PG_ROW_OFFSETS, PG_OVERLAY_PAD.
    Exposes window.Playground.{mount, unmount, closeOverlay, rebuild}
@@ -471,6 +471,15 @@
     var ay = gal.ay, ch = gal.ch, gM = gal.gM, gC = gal.gC;
     var vMain = ay ? gal.vpH : gal.vpW, vCross = ay ? gal.vpW : gal.vpH, cOff = ay ? 0 : gal.vMod;
     var minM = gM * minF, minC = gC * minF;
+    /* DIRECTION (Clip pushing → Direction, window.PG_PUSH_DIR): 'all' pushes
+       every surrounding clip; 'horizontal' / 'vertical' are SCREEN axes — only
+       the clips beside / above-and-below the hovered one move, and only along
+       that axis (the others are simply overlapped by the grown clip). Mapped to
+       the layout's own axes: main = the scroll axis (x, or y in vertical scroll
+       mode), cross = the other. lockM: true = main only, false = cross only,
+       null = all. */
+    var pdir = window.PG_PUSH_DIR;
+    var lockM = pdir === 'horizontal' ? !ay : (pdir === 'vertical' ? ay : null);
 
     /* 1. candidate rects (main a0..a1, cross b0..b1) */
     var R = [], hi = -1;
@@ -488,6 +497,17 @@
       R.push(r);
     }
     var Hr = R[hi]; if (!Hr) return;
+    /* locked direction: keep only the clips that share the hovered clip's band
+       across the push axis (its UNGROWN extent, so the next row / column over
+       isn't dragged along) */
+    if (lockM !== null) {
+      var hb0 = lockM ? Hr.b0 + Hr.gc : Hr.a0 + Hr.gm, hb1 = lockM ? Hr.b1 - Hr.gc : Hr.a1 - Hr.gm;
+      R = R.filter(function (C) {
+        if (C === Hr) return true;
+        var c0 = lockM ? C.b0 : C.a0, c1 = lockM ? C.b1 : C.a1;
+        return Math.min(c1, hb1) - Math.max(c0, hb0) > 1;
+      });
+    }
 
     /* 2. adjacency rings (BFS). Uses UNGROWN rects so "touching" = one gap. */
     var tM = gM * 1.05 + 1, tC = gC * 1.05 + ch * 0.25 + 1;
@@ -529,6 +549,8 @@
     });
     var pairAxis = function (P, C) {
       var dcM = (C.a0 + C.a1) - (P.a0 + P.a1), dcC = (C.b0 + C.b1) - (P.b0 + P.b1);
+      if (lockM === true)  return { m: true,  s: dcM >= 0 ? 1 : -1 };
+      if (lockM === false) return { m: false, s: dcC >= 0 ? 1 : -1 };
       if (C.ri === P.ri && P !== Hr) return { m: true, s: dcM >= 0 ? 1 : -1 };
       var sm = sepM(P, C), sc = sepC(P, C);
       var useM = (minM - sm) <= (minC - sc);
@@ -539,8 +561,12 @@
     order.forEach(function (C) {
       var fall = C.ring > 0 ? str * (C.ring === 1 ? 1 : Math.pow(qf, C.ring - 1)) : 0;
       var rn = C.dist || 1;
-      C.dm = C.nM / rn * Hr.gm * fall;
-      C.dc = C.nC / rn * Hr.gc * fall;
+      if (lockM === true)       { C.dm = (C.nM >= 0 ? 1 : -1) * Hr.gm * fall; C.dc = 0; }
+      else if (lockM === false) { C.dc = (C.nC >= 0 ? 1 : -1) * Hr.gc * fall; C.dm = 0; }
+      else {
+        C.dm = C.nM / rn * Hr.gm * fall;
+        C.dc = C.nC / rn * Hr.gc * fall;
+      }
       var ax = C.ax = [];
       for (var p = 0; p < placed.length; p++) ax.push(pairAxis(placed[p], C));
       for (var pass = 0; pass < 6; pass++) {
@@ -774,7 +800,37 @@
     vp.addEventListener('touchstart', function (e) {
       if (e.touches.length === 1) onDown(e.touches[0].clientX, e.touches[0].clientY, e.target);
     }, { passive: true });
-    vp.addEventListener('wheel', function (e) {
+    vp.addEventListener('wheel', onWheel, { passive: false });
+  }
+
+  /* WHEEL ANYWHERE: the wheel drives the clips wherever the cursor is on the
+     page (the toolbar, the margins…), not only over the clips themselves.
+     Skipped for the Tweaks panel, the open clip overlay, and anything under the
+     cursor that can still scroll itself that way (e.g. a long toolbar text),
+     so those keep their own scrolling. */
+  function canScroll(el, dy, dx) {
+    for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      var cs = getComputedStyle(el);
+      if (dy && /(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1) {
+        if (dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
+      }
+      if (dx && /(auto|scroll)/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 1) {
+        if (dx < 0 ? el.scrollLeft > 0 : el.scrollLeft + el.clientWidth < el.scrollWidth - 1) return true;
+      }
+    }
+    return false;
+  }
+  window.addEventListener('wheel', function (e) {
+    if (!gal.on || !gal.viewport || !document.contains(gal.viewport) || overlay.open) return;
+    var t = e.target;
+    if (!t || !t.closest || t.closest('#pg-viewport') || t.closest('#tweaks-root')) return;   /* viewport has its own listener */
+    if (!gal.viewport.getBoundingClientRect().width) return;   /* page not showing */
+    if (e.ctrlKey) return;                                     /* pinch-zoom */
+    if (canScroll(t, e.deltaY, e.deltaX)) return;
+    onWheel(e);
+  }, { passive: false });
+
+  function onWheel(e) {
       e.preventDefault();
       /* Scroll speed (PG_WHEEL_SPEED) scales wheel sensitivity + the velocity cap;
          Reverse (PG_WHEEL_INVERT) flips it; in FREE mode the wheel's main axis is
@@ -801,7 +857,6 @@
       else { gal.velY += e.deltaY * K; gal.velX -= e.deltaX * K; }
       gal.velX = Math.max(-cap, Math.min(cap, gal.velX));
       gal.velY = Math.max(-cap, Math.min(cap, gal.velY));
-    }, { passive: false });
   }
 
   document.addEventListener('mousemove', function (e) { if (gal.on) onMove(e.clientX, e.clientY); });

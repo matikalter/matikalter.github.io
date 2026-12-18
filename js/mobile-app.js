@@ -642,7 +642,7 @@
     items.forEach(function (it) {
       var id = it.getAttribute('data-id');
       if (mode === 'above') {
-        it.addEventListener('click', function () { navTo('#/project/' + id); });
+        it.addEventListener('click', function () { navTo(projHashOf(id)); });
         return;
       }
       // HOLD mode: pointer-based tap vs press-and-hold
@@ -668,7 +668,7 @@
         if (moved) { release(); return; }
         if (holding) { release(); return; }   // it was a preview hold → no nav
         release();
-        navTo('#/project/' + id);
+        navTo(projHashOf(id));
       });
       it.addEventListener('pointercancel', release);
       it.addEventListener('pointerleave', function () { if (holding || holdTimer) release(); });
@@ -755,11 +755,13 @@
   }
 
   /* ── ROUTING ───────────────────────────────────────────────────────── */
+  /* a project's address uses its URL name (alias) — see window.projSlug */
+  function projHashOf(id) { return window.projHash ? window.projHash(id) : '#/project/' + id; }
   function parseHash() {
     var h = (location.hash || '#/').replace(/^#/, '');
     if (h === '/about') return { view: 'about' };
     var m = h.match(/^\/project\/(.+)$/);
-    if (m) return { view: 'project', id: m[1] };
+    if (m) return { view: 'project', id: window.projIdFromSlug ? window.projIdFromSlug(decodeURIComponent(m[1])) : m[1] };
     return { view: 'home' };
   }
   function teardownEmbeds() {
@@ -779,8 +781,10 @@
     resetMobileRichEnlarge();
     var r = parseHash();
     if (r.view === 'about') { renderAbout(); return; }
+    window.__curProjId = null;
     if (r.view === 'project') {
       var p = getProjectById(r.id);
+      if (p) { window.__curProjId = p.id; if (window.syncProjHash) window.syncProjHash(); }
       if (!p) { location.hash = '#/'; return; }
       renderProject(p);
       return;
@@ -795,7 +799,7 @@
   // expose the same nav API desktop uses, so shared links work
   window.goHome = function () { navTo('#/'); };
   window.openAbout = function () { navTo('#/about'); };
-  window.openProject = function (id) { navTo('#/project/' + id); };
+  window.openProject = function (id) { navTo(projHashOf(id)); };
 
   /* ── MOBILE TWEAKS PANEL (vanilla) ─────────────────────────────────── */
   function buildTweaksPanel() {

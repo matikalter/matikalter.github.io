@@ -286,7 +286,7 @@
       ? '<video class="lp-gif-media is-current' + big + '" style="transition:none" src="' + url + '" muted playsinline autoplay preload="auto"></video>'
       + '<video class="lp-gif-media' + big + '" style="transition:none" src="' + url + '" muted playsinline preload="auto"></video>'
       : '<img class="lp-gif-media is-current' + big + '" style="transition:none" src="' + url + '" alt="" draggable="false">';
-    return '<div class="lp-gif"><a href="#/project/' + target + '" aria-label="View ' + title.replace(/"/g, '&quot;') + '">'
+    return '<div class="lp-gif"><a href="' + (window.projHash ? window.projHash(target) : '#/project/' + target) + '" aria-label="View ' + title.replace(/"/g, '&quot;') + '">'
          +   '<div class="lp-gif-stack">' + media + '</div>'
          +   '<span class="lp-gif-hot"></span>'
          + '</a></div>';
@@ -783,28 +783,13 @@
     tags.classList.remove('hidden');
     desc.textContent = p.mini || '';
     desc.style.display = p.mini ? '' : 'none';
-    /* the mini description behaves like the centered title: click opens the
-       project, hover puts the title into its hover state */
-    desc.onclick = function () { if (window.openProject) window.openProject(p.id); };
-    desc.onmouseenter = function () {
-      var hv = document.getElementById('home-view');
-      if (hv) hv.classList.add('mini-hover');
-    };
-    desc.onmouseleave = function () {
-      var hv = document.getElementById('home-view');
-      if (hv) hv.classList.remove('mini-hover');
-    };
+    /* ONLY the title links to the project — the mini description + tags are
+       plain text: no click, no hover (CSS also makes them pointer-transparent) */
+    desc.onclick = desc.onmouseenter = desc.onmouseleave = null;
     tags.innerHTML = tagPillsHTML(p.tags);
-    /* tags behave like the mini description: open the project, hover the title */
-    tags.onclick = desc.onclick;
-    tags.onmouseenter = desc.onmouseenter;
-    tags.onmouseleave = desc.onmouseleave;
+    tags.onclick = tags.onmouseenter = tags.onmouseleave = null;
     var hit = document.getElementById('mini-hit');
-    if (hit) {
-      hit.onclick = desc.onclick;
-      hit.onmouseenter = desc.onmouseenter;
-      hit.onmouseleave = desc.onmouseleave;
-    }
+    if (hit) { hit.onclick = hit.onmouseenter = hit.onmouseleave = null; }
     positionMiniTags();
     if (window.AdaptiveInvert) window.AdaptiveInvert.refresh();
   }
@@ -1077,7 +1062,8 @@
 
   window.setDisplayMode = function (mode) {
     var prev = window.DISPLAY_MODE;
-    window.DISPLAY_MODE = (mode === 'gallery') ? 'gallery' : 'list';
+    /* Gallery Display → Enable gallery off (window.GALLERY_ON false): list only */
+    window.DISPLAY_MODE = (mode === 'gallery' && window.GALLERY_ON !== false) ? 'gallery' : 'list';
     try { localStorage.setItem('displayMode', window.DISPLAY_MODE); } catch (e) {}
     /* on an ACTUAL mode change, set the border-radius transition DURATION to the
        real value (it's 0s otherwise) so the switch button's corner radius glides
@@ -1915,12 +1901,14 @@
   /* parse hash into { view, projectId } */
   function parseHash() {
     var h = (location.hash || '').replace(/^#\/?/, '');
+    if (!/^project\//.test(h)) window.__curProjId = null;   /* off a project page */
     if (!h)              return { view: 'home' };
     if (h === 'about')   return { view: 'about' };
     var fm = h.match(/^filter\/(.+)$/);
     if (fm)              return { view: 'home', filter: decodeURIComponent(fm[1]) };
     var m = h.match(/^project\/(.+)$/);
-    if (m)               return { view: 'project', projectId: m[1] };
+    /* the address carries the URL name (alias) — map it back to the id */
+    if (m)               return { view: 'project', projectId: window.projIdFromSlug ? window.projIdFromSlug(decodeURIComponent(m[1])) : m[1] };
     return { view: 'home' };
   }
 
@@ -2051,7 +2039,9 @@
       if (window.GalleryDisplay) window.GalleryDisplay.destroy();
     }
     else if (r.view === 'project') {
+      window.__curProjId = null;
       var p = getProjectById(r.projectId);
+      if (p) { window.__curProjId = p.id; if (window.syncProjHash) window.syncProjHash(); }   /* old id address → its URL name */
       if (!p) {
         /* unknown id → fall back to home */
         location.hash = '#/';
@@ -2075,9 +2065,28 @@
   window.aboutLinkHTML = aboutLinkHTML;
   window.closeLinkHTML = closeLinkHTML;
   /* exposed navigation — just set the hash; hashchange triggers applyRoute */
-  window.goHome = function ()   { setHash(homeHash()); };
+  /* LOGO CLICK on the home page with the project section showing:
+       list / gallery scrolled along → glide it back to the first project;
+       already at the first project   → slide back up to the intro reel.
+     Anywhere else (a project page, about, the reel itself) → home as before,
+     keeping the selected filter. */
+  window.goHome = function () {
+    var HI = window.HomeIntro;
+    var onHome = document.documentElement.classList.contains('route-home');
+    if (onHome && HI && HI.progress && HI.progress() > 0.5) {
+      var gal = window.DISPLAY_MODE === 'gallery';
+      var atTop = gal ? (!window.GalleryDisplay || !window.GalleryDisplay.atStart || window.GalleryDisplay.atStart())
+                      : (!window.ListGallery || !window.ListGallery.atTop || window.ListGallery.atTop());
+      if (!atTop) {
+        if (gal) window.GalleryDisplay.toStart(); else window.ListGallery.toTop();
+        return;
+      }
+      if (HI.toReel) { HI.toReel(); return; }
+    }
+    setHash(homeHash());
+  };
   window.openAbout = function () { setHash('#/about'); };
-  window.openProject = function (id) { setHash('#/project/' + id); };
+  window.openProject = function (id) { setHash(window.projHash ? window.projHash(id) : '#/project/' + id); };
 
   /* set hash without spamming history when re-navigating to current route */
   function setHash(h) {
@@ -2133,7 +2142,7 @@
   (function () {
     var saved = null;
     try { saved = localStorage.getItem('displayMode'); } catch (e) {}
-    window.DISPLAY_MODE = (saved === 'gallery') ? 'gallery' : 'list';
+    window.DISPLAY_MODE = (saved === 'gallery' && window.GALLERY_ON !== false) ? 'gallery' : 'list';
     var btn = document.getElementById('display-switch');
     if (btn) {
       btn.addEventListener('click', function () {

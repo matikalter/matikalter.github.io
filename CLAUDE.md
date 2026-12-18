@@ -134,28 +134,34 @@ already loaded the page.
   drag doesn't open a project; every mousemove checks e.buttons&1 and a window
   'blur' ends the drag. The grid carries trailing whitespace past the last tiles
   (padding-right 80px).
-  HOVER INFO (centered overlay, NOT sliding): hovering a tile appends a .gal-info
-  panel (title + mini + tags) absolutely-positioned to fill that tile and fades
-  it in CENTERED OVER the thumbnail (no reflow). Info text paints above ALL
-  thumbnails: .gal-info is z-index:20 and NOTHING between it and the root is a
-  stacking context (no z-index on .gal-item.has-info — has-info is a bare
-  marker; offsets are relative top/left) so text beats every z:auto image even
-  in always-show mode. Moving off any tile / leaving the grid hides it (hideInfo).
-  The info block is full-tile-WIDTH so text-align governs every line
-  deterministically; a single title word WIDER than the tile is fixed by
-  fitGalInfoText() — CSS text-align is ignored once an unbreakable word overflows
-  (always spills right), so it pins text-align:left + a negative text-indent
-  (right → shift fully left, center → half) to align the correct edge without
-  changing the element box. Info Tweaks: galInfoAlign (left/center/right — title
-  text-align, mini text-align, AND tag-row justify-content), galInfoX/galInfoY
-  (--gal-info-x/y translate relative to tile center, scaled), galTitleSize/
-  galTitleLeading (--gal-title-size/--gal-title-leading)/galMiniSize/galTagSize,
-  per-part visibility toggles galInfoTitle/galInfoMini/galInfoTags (gate
-  infoInnerHTML), and galInfoAlways (persistent .gal-info-always over EVERY tile,
-  not just on hover — refreshInfo() reconciles them). PER-PROJECT nudge:
-  galInfoPos is a {id:{x,y}} map applied as --gi-px/--gi-py (scaled), composed on
-  top of the global Position X/Y. (The old "Invert over thumbnails" option is
-  GONE — the gallery no longer registers targets with js/adaptive-invert.js.)
+  HOVER INFO = ONE fixed block (#gal-info-fixed, created by infoEl() as a
+  sibling of #gallery-stage inside #home-projects, so it rides the intro slide
+  but not the horizontal scroll). Hovering a tile swaps in that project's
+  title / mini / tags (infoInnerHTML) and fades the block in; moving onto a gap
+  or leaving the grid fades it out (hideInfo). position:fixed at
+  left = --left-w + --gal-info-px (galInfoPosX × scaleFactor), top =
+  --gal-info-py (galInfoPosY, fixed px), width = --gal-info-w (galInfoWidth ×
+  scaleFactor); pointer-events none, shown only in #home-view.mode-gallery.
+  galInfoAlign sets title/mini text-align + tag-row justify-content inside it;
+  fitGalInfoText() still handles a single word WIDER than the block (pins
+  text-align:left + negative text-indent so the chosen edge lines up).
+  refreshInfo() re-renders the open block after a tweak. Other info tweaks:
+  galTitleSize / galTitleLeading / galMiniSize / galTagSize, and the part
+  toggles galInfoTitle / galInfoMini / galInfoTags. REMOVED (2026-12-18): the
+  per-tile overlay, Show all (galInfoAlways), the tile-relative Position X/Y
+  (galInfoX/galInfoY) and the per-project galInfoPos map. (The old "Invert over
+  thumbnails" option is GONE too.)
+  ROW ALIGN (free aspect only; conform stays left): galRowHAlign left | center |
+  right | justify → window.GALR_HALIGN; applyAlign() sets the grid's
+  align-items (flex-start / center / flex-end; justify-by-spacing = stretch +
+  .just-space → rows justify-content:space-between, so gaps grow and heights
+  stay). galRowJustify 'height' → justifyByHeight(): every row is rescaled (gaps
+  kept, aspect kept) to ONE width = the AVERAGE natural row width, so rows end
+  up different heights but the gallery is a clean block; widths rounded on
+  cumulative positions to land to the pixel. layoutRows() is shared by build +
+  relayout. Vertical align (galRowAlign → --gal-row-align) only matters when
+  tiles in a row differ in height, i.e. free aspect with conformity < 1, so the
+  panel shows it only then.
   THREE STATES via CSS :has(): nothing hovered → EVERY tile INACTIVE
   (--gal-inactive-*); a tile hovered → that one HOVERED (--gal-hover-*), all
   OTHERS UNSELECTED (--gal-unsel-*). Each state has Opacity / Saturation / Blur /
@@ -806,15 +812,20 @@ with Ease in / Ease out 0–100% + its own Transition speed [ms]), and a
 styling like Back/Play) toggles between them, showing the glyph of the mode
 you'd switch TO (with THAT mode's own corner Radius). window.DISPLAY_MODE ('list'|'gallery') persists in
 localStorage; applyDisplayMode() (portfolio.js) builds the active display
-and destroys the other. On an actual toggle setDisplayMode() picks the ease +
+and destroys the other. GALLERY ON/OFF (Gallery Display → Enable gallery,
+t.galleryOn, default on): off → window.GALLERY_ON false + html.no-gallery
+(hides .display-switch); setDisplayMode() and the startup restore both refuse
+'gallery' while it's off (a remembered gallery choice is ignored), and
+applyTweaks switches an open gallery back to the list. The rest of the Gallery
+Display controls are hidden in the panel while it's off. On an actual toggle setDisplayMode() picks the ease +
 speed for THAT mode transition (Gallery→List vs List→Gallery; the Ease in/out %
 map to cubic-bezier control points via applyTweaks) and sets --disp-rad-dur /
 --disp-rad-ease so the corner radius EASES between the two glyphs' radii
 (border-radius is ALWAYS transitionable, duration 0s except during a toggle, so
 it animates BOTH ways + live slider drags stay instant); refreshDisplaySwitch()
 sets the shown glyph + its radius. In gallery mode the list's center marker +
-connector line are hidden, and the title/mini/tags info shows CENTERED OVER a
-tile on hover (or over EVERY tile when galInfoAlways is on); in list mode they
+connector line are hidden, and the title/mini/tags of the hovered tile show in
+ONE fixed info block (see HOVER INFO); in list mode they
 track the centered thumb as before. The two
 scroll-affordance markers are SHARED by both displays (see Scroll markers).
 
@@ -834,15 +845,12 @@ of the left panel), NOT the left panel:
   in a row right of "All"), and gap between buttons (the "All" button
   stays put; the others move relative to it).
 
-MINI DESCRIPTION + TAGS are a LINK to the centered project (list display only —
-gallery mode makes the whole layer inert). Clicking either opens the project, and
-hovering either puts the centered title into its HOVER state (#home-view
-.mini-hover, which also covers the no-blend-on-hover mode). To avoid a patchwork
-of hot glyphs, a single #mini-hit box (position:fixed, below the text layers) is
-sized each layout pass to the UNION of the description + tag-row rects, so the
-gaps between the lines and between the pills hover/click as one area;
-positionMiniTags() maintains it and renderMiniInfo clears it when nothing is
-centered.
+MINI DESCRIPTION + TAGS are PLAIN TEXT (2026-12-18): only the TITLE links to the
+project. .mini-desc, the .tag-row and the .mini-tags-layer pills are
+pointer-events:none with a default cursor (the pointer passes through to the list
+underneath); renderMiniInfo clears any click/hover handlers. The old shared
+#mini-hit box is retired (.mini-hit.on is display:none; positionMiniTags still
+sizes it harmlessly), and #home-view.mini-hover is no longer set.
 
 Back/Play buttons (left panel, project page): style-driven (Regular |
 Boxed). Play is per state via setPill(); Back has ONE switch per context (see
@@ -1019,9 +1027,23 @@ a transparent sibling stacked ABOVE the iframe that takes the hit-test, with
 the iframe itself pointer-events:none. Consequence: the Vimeo control bar is
 unreachable, so the hero URL uses controls=0 (autoplay muted loop).
 
-COLOUR OVERLAY: .home-reel-tint is a pointer-events:none wash filling the
-frame, above the iframe and the shield (--reel-tint / --reel-tint-op). The
-OPACITY is the control, so no value can ever eat the hit-test or the scroll.
+REEL SOURCE (Reel → Show video / Source; the Colour overlay was REMOVED —
+.home-reel-tint and reelTintColor/Opacity are gone): applyTweaks sets
+window.REEL_MODE = 'off' (reelOn false) | 'embed' | 'internal' (reelSource,
+default internal), REEL_EMBED (reelEmbed, a Vimeo/YouTube page or player URL)
+and REEL_FILE (reelFile, path relative to assets/, default
+general/ArtReelPortfolioMuted-02-Web.mp4 — 1920×1080, 42 s; re-encoded from the 15.9 MB upload to ~13 MB at 2.6 Mbps to fit the 15 MB per-file limit), toggles
+html.reel-src-embed / reel-src-internal, then HomeIntro.applySource() (acts
+only when mode/URL/file changed). home-intro.js loads ONLY the active element:
+#home-reel-iframe (src = embedURL(REEL_EMBED): vimeo.com/<id> → player URL,
+YouTube → youtube-nocookie embed, both autoplay muted loop no controls) or
+#home-reel-video (a muted looping <video> in the frame, same 1px overscan,
+object-fit cover, visible once .ready). 'off' unloads both — the box, Full
+page layout and scroll choreography are untouched. reelPlayback pauses /
+resumes whichever is active as the list covers the reel (Vimeo + YouTube
+postMessage, or video.pause/play); leaving home unloads both. MediaPower skips
+#home-reel-video (HomeIntro owns it). The about-page reel (portfolio.js) and
+the mobile about reel still use the Vimeo embed.
 
 FULL-PAGE MODE (html.reel-full + html.route-home, Tweak reelFull):
 ROUTE-SCOPED — both mode classes only take effect where the reel actually is:
@@ -1465,12 +1487,17 @@ now normally managed in Page content → Toolbar → Buttons), hidden.
   (grouped under a "States" sub-dropdown in Tweaks), each state styled
   independently (see pill styling below).
 - Tags = display-only chips on project pages + home mini-info. Single
-  visual state. Category keys (games/animation/illustration) double as
-  tags so they stay in sync. Other tagDefs keys include art-direction,
-  visual-design, level-design, game-design, concept-art, character-design,
-  comics, tech-art, development, motion, motion-design, brand-design,
-  2d/3d, illustration, solo-dev — add a new `{ key, label }` to tagDefs
-  before referencing it in a project's tags[].
+  visual state. Filter keys double as tags so they stay in sync. The SAVED
+  tag list (Tags → Tag list, EDITMODE tagList) is what the site uses; its keys
+  now all match their labels: games, game-design, animation, art-direction,
+  visual-development, concept-art, character-design, game-art, tech-art,
+  motion-design, brand-design, 3d, 2d, illustration, solo-dev, level-design,
+  scripting. Filter buttons (filterTags): all, game-art, tech-art, animation,
+  illustration. Per-project tags live in projLayout[pid].info.tags. The
+  authored tagDefs / project tags[] in code are only the fallback when no
+  tagList is saved and still use the older keys (visual-design, development,
+  comics, frame-by-frame…) — add a new `{ key, label }` there before
+  referencing it in authored tags[].
 - PILL STYLING (shared by tags, filter states, and Back/Play states):
   a Style switch — REGULAR (no box: no padding, no fill/outline, just a
   Text color; so left-aligned text lines up with the mini description /
@@ -1500,6 +1527,13 @@ survive as no-ops). Tweaks: aboutHeroShow, aboutHeroSize (% of its column →
 value). When it is the LAST block in its column it also gets margin-top:auto
 (pinned to the column bottom); mid-stack it sits in the flow, since auto there
 would eat the gap.
+LOOSE ASSETS (index.html window.LOOSE_ASSETS, next to window.tagDefs): files
+in assets/ that no project page uses ("pid/file.ext") — bioVideoOptions appends
+them so every file picker (hero files, thumbnails, bio hover) can offer them.
+Add a path there when uploading a file meant only for a picker. Currently:
+Jumpdude-b.gif, Jumpdude-Alpha-Web.gif (transparent; chosen over a WebP
+version, which was deleted), LTX_Shapes_Single_1080.mp4 — all in playground/ — and
+general/ArtReelPortfolioMuted-02-Web.mp4 (the home reel).
 FILE (About page → Hero image → File; the shared HeroFileSelect with
 k="aboutHeroSrc"): path relative to assets/ ('' = playground/Jumpdude-b.gif).
 applyTweaks compares it to #about-hero-img's data-src and sets src; a video
@@ -1578,9 +1612,13 @@ sources are ~1.5 MB of JS plus an in-browser transpile and are used ONLY by the
 panel, so index.html no longer ships them. A small stub at the bottom of
 index.html posts __edit_mode_available (so the host's edit toggle still
 appears), owns the ` key + the __activate_edit_mode message until then, and on
-first use loads the three CDN libs IN ORDER, appends the two text/babel script
-tags and calls Babel.transformScriptTags() (Babel only auto-transforms tags
-that exist when IT loads), waits for window.__TWEAKS_READY (set by
+first use loads the three CDN libs IN ORDER, then FETCHES the two JSX sources,
+runs Babel.transform (preset react) on each and appends them as plain inline
+scripts, in order. Never text/babel tags + transformScriptTags: Babel re-runs
+every text/babel tag on DOMContentLoaded when it loaded before that event (a
+cached Babel + the host's early activate), which ran both files twice → two
+React roots → TWO Tweaks panels. tweaks-app.jsx also mounts only once
+(window.__TWEAKS_ROOT guard). Then it waits for window.__TWEAKS_READY (set by
 tweaks-app.jsx after ReactDOM render), then detaches its own ` handler and
 replays __activate_edit_mode so the real panel opens. Its message guard keys on
 "has boot started" (bootP), NOT on a ready flag, so the replayed activate can't
@@ -1700,9 +1738,10 @@ titles smaller). Notable groupings:
 - Reel (home hero): "Full page" (reelFull), a "Bounding box" sub-dropdown
   (Scaling stretch/uniform/fixed + that mode's size controls, Position X/Y, and
   a nested "Border" dropdown: Show / Color / Width), a "Video" sub-dropdown
-  (Fit in box [reelFit], Size [reelSize, 20–150 %], Position X/Y), a "Colour
-  overlay" sub-dropdown (reelTintColor → --reel-tint; reelTintOpacity →
-  --reel-tint-op). The reel's down marker moved to Scroll markers → Home page
+  (Fit in box [reelFit], Size [reelSize, 20–150 %], Position X/Y). At the top:
+  "Show video" (reelOn) then Full page, then a "Source" sub-dropdown (Type
+  Internal video / Embed → Video picker [reelFile] or Embed URL [reelEmbed]);
+  see REEL SOURCE. The reel's down marker moved to Scroll markers → Home page
   top. See "## Home reel intro" → BOUNDING BOX.
 - Project titles (formerly "Title stack"): Align, Color (--title-color), X position, Vertical offset, Row
   height, an "Invert over images" toggle (homeInvertText → the title stack
@@ -1877,7 +1916,15 @@ titles smaller). Notable groupings:
   home-intro.js.
 - Tags: Style (Regular/Boxed) + Text/Fill/Outline colors (alpha), radius,
   spacing.
-- Project page: columns are fixed 1:1 (NO column-ratio control); Column
+- Project page (regrouped 2026-12-18) = TWO sub-dropdowns: "General project
+  settings" (everything that applies to EVERY project page: a "Page spacing"
+  dropdown [Margin X, Margin Y, Column align], then Images, Expanded media,
+  Texts, Dividers, Toolbar spacing, Buttons) and "Individual page content"
+  (the per-project editor, formerly "Page content"; ProjectContentEditor).
+  Paths below that say "Project page → X" for the shared dropdowns now read
+  "Project page → General project settings → X", and "Page content" means
+  "Individual page content".
+  Columns are fixed 1:1 (NO column-ratio control); Column
   align (top/center/bottom), Gap X/Y; a "Texts" sub-dropdown (text space
   above/below, text max width, a "Colors" dropdown [projTitleColor →
   --proj-title-color, projBodyColor → --proj-body-color; mobile .m-bt-* use the
@@ -1944,19 +1991,21 @@ titles smaller). Notable groupings:
     the "Hovered" / "Unselected" / "Inactive" state sub-dropdowns. (The Column
     order and its ORDER toggle are
     GONE — the gallery is row order only.)
-    · Info text: Show all (galInfoAlways — persistent info over every tile),
-      then the per-part visibility toggles (Show title / Show mini description /
-      Show tags), a "Sizes" nested dropdown (Title size, Title leading, Mini
-      description size, Tags size) and a "Position" nested dropdown (Align
-      left/center/right, Position X, Position Y, and a "Per project" dropdown
-      nested INSIDE it with per-project X/Y sliders — the galInfoPos map).
-      ("Invert over thumbnails" was removed.) SIZES + positions are
+    · Info text: the per-part visibility toggles (Show title / Show mini
+      description / Show tags), a "Sizes" nested dropdown (Title size, Title
+      leading, Mini description size, Tags size) and a "Position" nested
+      dropdown for the ONE info block (Align left/center/right, X [galInfoPosX,
+      from the content section's left], Y [galInfoPosY, from the window top],
+      Width [galInfoWidth]). SIZES, X and Width are
       SCALED by the gallery's scaleFactor() (content-section width) so the text
       keeps its size + position RELATIVE to the thumbnails as the window scales
       — the composition is maintained; leading is a ratio, so it's unscaled.
     · Row settings: Rows, Thumbnail size, Thumbnail conformity = HEIGHT conformity
       (FREE only), Row spacing, Column spacing, Row offset (±200), Column offset
-      (±200), Rows X, Rows Y, Align (top/center/bottom).
+      (±200), Rows X, Rows Y, then (FREE only) Horizontal align
+      (left/center/right/justify [galRowHAlign]) + Justify by (Spacing / Row
+      height [galRowJustify]) when justify, and Vertical align (top/center/
+      bottom [galRowAlign]) shown only when conformity < 1.
     · Scroll: Scroll speed [window.GAL_SCROLL_SPEED, wheel/drag multiplier] +
       Scroll smoothing [window.GAL_SCROLL_SMOOTHING, 0 = snappy, 1 = a ~1.2s
       spring glide that keeps rolling after the wheel stops — see the SCROLL
@@ -2108,7 +2157,7 @@ assetPath) — AND every image (jpg/png/gif/webp/avif; ▶ marks videos, grouped
 per project). A still gets an <img> in #home-reel-alt instead of a <video>
 (shown on load / when complete); the "Hover media" key is still L.video. The reel itself keeps playing underneath.
 
-## Page content editor (Project page → Page content)
+## Page content editor (Project page → Individual page content)
 projLayout = { <pid>: { order: [key…], flow 'strict'|'fill', info {year, desc,
 tags}, blocks: { <key>: { place 'auto'|'left'|'center'|'right'|'both', hidden,
 mode 'beside', title, body, newRow, size, spaceAbove, spaceBelow, and for
@@ -2160,6 +2209,24 @@ info, gallery hover, filters and mobile all read the overrides with no other
 code changes. On change it calls window.refreshProjectLeft() (portfolio.js:
 setLeftProject + fitLogo). Info-only entries do NOT flip the page to strict flow (projStrictFlow: explicit
 L.flow wins, else strict only when order / blocks edits exist).
+TITLE + URL NAME (Page content, right under the Project picker, above
+Thumbnail; ProjectIdentityEditor in tweaks-app.jsx):
+- Title → projLayout[pid].info.title; applyProjInfo swaps p.title (original on
+  p.__orig.title; empty / equal to it = original) and sets the thumbChanged flag
+  so the home display rebuilds; refreshProjectLeft updates the project page.
+- URL name → info.slug, an ADDRESS ALIAS only: #/project/<slug>. The internal
+  id (data, settings keys, assets/<id>/ folder) stays. window.projSlug(id) (clean
+  a–z0–9- slug, ignored on a clash with another project's id or slug),
+  projIdFromSlug(slug) (alias first, then a plain id = old address),
+  projHash(id), syncProjHash() (history.replaceState so the bar always shows the
+  current alias; uses window.__curProjId, the project on screen, set by both
+  routers, since after a live edit the old alias no longer resolves). Used by
+  desktop + mobile routing/openProject, bio page links and the toolbar hero link.
+- A REAL rename (id + assets folder) is a one-time code job: move assets/<old>/
+  files to assets/<new>/, change the project's id in the data, and rewrite every
+  reference: projLayout/PROJECT_ORDER/hidden keys, info.thumb paths, hero files
+  (gifSrc / aboutHeroSrc / reelFile), LOOSE_ASSETS, bioLinks targets, CLAUDE.md;
+  then drop the alias.
 THUMBNAIL (Page content → Thumbnail, right under the Project picker, above
 Toolbar; ProjectThumbEditor in tweaks-app.jsx): projLayout[pid].info.thumb =
 path relative to assets/ ("bloom/Banner_054.jpg"; unset = authored p.thumb).
@@ -2207,7 +2274,12 @@ Description), seeded from the Text Body values. Falls back to --body-* if unset.
   colours into <style id="tag-colors"> as html body [data-tag="k"] rules
   (fill/outline only when boxed; palette refs resolved). Every tag render
   carries data-tag. Keys are fixed at creation (new = tag, tag-2…), so renaming
-  keeps projects linked. The project-page tag picker reads window.tagDefs live.
+  a label keeps projects linked. Keys show up in filter URLs (#/filter/<key>),
+  so placeholder keys were renamed by hand to match their labels (2026-12-17:
+  tag → scripting, tag-2 → game-art, visual-design → visual-development). A key
+  rename must update tagList, every projLayout[pid].info.tags, filterTags and
+  any bioLinks[].filter together. The project-page tag picker reads
+  window.tagDefs live.
 - "All" sits pinned first in the Tag list editor but is NOT in tagList (can't
   be assigned to projects / moved / removed): Text → t.allLabel, read by
   applyFilterList as the All button label (empty → authored "All"); the
@@ -2228,6 +2300,13 @@ filterEmojiSide), independent of the tag toggles. Selection glyph → Source
 filter's own emoji (fselGlyphFor; no emoji → the glyph) and syncFilterSelGlyph
 sets a per-item --fsel-shift from each glyph's measured width.
 
+LOGO CLICK ON HOME (portfolio.js window.goHome): on the home route with the
+project section showing (HomeIntro.progress() > 0.5) — list / gallery scrolled
+along → glide back to the first project (ListGallery.toTop() = springTo the
+nearest copy of index 0; GalleryDisplay.toStart() = chase scrollLeft to 0);
+already at the top (ListGallery.atTop() / GalleryDisplay.atStart()) → slide
+back up to the intro reel (HomeIntro.toReel(): target 0 + the normal tween).
+Otherwise (reel showing, project page, about) → setHash(homeHash()) as below.
 HOME FILTER MEMORY (portfolio.js): applyFilterState records homeFilter;
 window.goHome() → homeHash() = '#/filter/<homeFilter>' (or '#/' for All), so
 the logo (project page → home, or clicked on home) and about → home keep the
@@ -2476,6 +2555,11 @@ OVERLAY: a capture-phase document click inside .left / #tb-expand / #tb-minimize
 expanded clip (the click still performs its own action).
 Biggest remaining cost = decoding full-res sources (e.g. 1600×2000) for ~200px tiles —
 encoding ~480px thumbnail proxies (overlay keeps the full file) would cut decode load most.
+WHEEL ANYWHERE: the wheel drives the clips wherever the cursor is on the page — the viewport's
+own listener plus a window listener (passive:false) that forwards to the same onWheel() for
+events outside #pg-viewport while the playground is mounted and showing. Skipped for
+#tweaks-root, while the clip overlay is open, for ctrl+wheel (pinch-zoom), and when anything
+under the cursor can still scroll itself that way (canScroll — e.g. a long toolbar text).
 WHEEL: Scroll speed (pgWheelSpeed → PG_WHEEL_SPEED, 0.2–3×) scales wheel sensitivity + the
 velocity cap; Reverse scroll (pgWheelInvert) flips it; Scroll direction (free) (pgFreeWheelDir
 → PG_FREE_WHEEL_DIR vertical|horizontal|diagonal) picks which axis the wheel drives in FREE mode
@@ -2501,6 +2585,13 @@ COLLISION GUARD, ring by ring outward: each tile is slid (least-movement axis; s
 main axis) until it keeps ≥ Min spacing (pgPushMin, fraction of the original gap, default .4)
 from every already-placed tile — only outer tiles move, so pushes propagate outward and no
 clip ever touches / slides under another. Labels: Push strength / Push reach / Min spacing.
+PUSH DIRECTION (Clip pushing → Direction, pgPushDir → window.PG_PUSH_DIR: all | horizontal |
+vertical, SCREEN axes). Mapped to layout axes via gal.ay: lockM = true (main only) / false
+(cross only) / null (all). When locked, candidates are filtered to the clips overlapping the
+hovered clip's UNGROWN extent across the push axis (its row for Horizontal in horizontal/free
+scroll, its column for Vertical in vertical scroll, etc.), the desired offset is the full
+growth along that axis only, and pairAxis is forced to that axis — clips outside the band are
+simply overlapped by the grown clip. 'all' is the original behaviour.
 PUSH guard (fixed): an OUTWARD SWEEP over ALL candidates (ordered ring, then distance) — no
 early stop. Per pair the separating axis + sign are FIXED from the base layout (same track →
 main; else the axis needing the smaller move at rest; sign from base centres), up to 6 passes

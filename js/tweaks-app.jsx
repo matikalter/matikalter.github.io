@@ -912,6 +912,13 @@
       if (p.thumb) add(p, p.thumb);
       if (p.hero) add(p, p.hero);
     });
+    /* LOOSE FILES (window.LOOSE_ASSETS, index.html): uploaded files no page
+       uses yet ("pid/file.ext"), so the pickers can still offer them */
+    (window.LOOSE_ASSETS || []).forEach((rel) => {
+      const pid = String(rel).split('/')[0];
+      const p = (window.projects || []).find((x) => x.id === pid) || { id: pid, title: pid };
+      add(p, rel);
+    });
     const order = [];
     out.forEach((o) => { if (order.indexOf(o.pid) < 0) order.push(o.pid); });
     return out.sort((a, b) => (order.indexOf(a.pid) - order.indexOf(b.pid)) || (b.vid - a.vid))
@@ -1084,6 +1091,38 @@
   /* Toolbar → Hero Image → File: t.gifSrc = path relative to assets/
      ('' = the default Playground shapes loop). Any image, GIF or video in the
      projects data (bioVideoOptions). The hero links to that file's project. */
+  /* Reel (home hero) → Source: Embed (reelEmbed, a Vimeo / YouTube URL —
+     home-intro.js embedURL() turns a page link into an autoplay-muted-loop
+     player URL) or Internal video (reelFile, a video file relative to assets/,
+     picked from the project videos + LOOSE_ASSETS). */
+  function ReelSourceEditor({ t, setTweak }) {
+    const DEF = 'general/ArtReelPortfolioMuted-02-Web.mp4';
+    const src = t.reelSource === 'embed' ? 'embed' : 'internal';
+    const vids = React.useMemo(() => bioVideoOptions().filter((o) => /\.(mp4|webm|mov|m4v)$/i.test(o.value)), []);
+    const toRel = (v) => String(v || '').replace(/^assets\//, '').split('/').map(decodeURIComponent).join('/');
+    const toOpt = (rel) => 'assets/' + String(rel).split('/').map(encodeURIComponent).join('/');
+    const cur = toOpt(t.reelFile || DEF);
+    const opts = vids.some((o) => o.value === cur) ? vids : [{ value: cur, label: t.reelFile || DEF }, ...vids];
+    const note = { fontSize: 10.5, lineHeight: 1.35, color: 'rgba(41,38,27,.5)', marginTop: -4 };
+    return (
+      <TweakSection label="Source" sub collapsible defaultOpen={false}>
+        <TweakRadio label="Type" value={src}
+                    options={[{ value: 'internal', label: 'Internal video' }, { value: 'embed', label: 'Embed' }]}
+                    onChange={(v) => setTweak('reelSource', v)} />
+        {src === 'internal' ? (
+          <TweakSelect label="Video" value={cur} options={opts}
+                       onChange={(v) => setTweak('reelFile', toRel(v))} />
+        ) : (
+          <>
+            <TweakText label="Embed URL" value={t.reelEmbed != null ? t.reelEmbed : 'https://vimeo.com/1136277012'}
+                       placeholder="https://vimeo.com/… or youtube.com/…"
+                       onChange={(v) => setTweak('reelEmbed', v)} />
+            <div style={note}>A Vimeo or YouTube link — plays muted, looped, without controls. Embeds don't play in this preview, only on the live site.</div>
+          </>
+        )}
+      </TweakSection>
+    );
+  }
   /* also About → Hero image → File (k="aboutHeroSrc", def = the Jumpdude gif) */
   function HeroFileSelect({ t, setTweak, k = 'gifSrc', def = 'playground/LTX_Shapes_Single_1080.mp4' }) {
     const DEF = def;
@@ -1104,6 +1143,39 @@
      relative to assets/ ("pid/file.ext"); applyProjInfo (index.html) swaps
      p.thumb and the displays measure its shape. Any image, GIF or video in the
      projects data; this project's own files are listed first. */
+  /* Page content → Title + URL name: projLayout[pid].info.title (replaces the
+     authored title everywhere) and info.slug (the project's address alias,
+     #/project/<slug>; the internal id and assets folder stay — renaming those
+     is a one-time job done in the code). Applied by applyProjInfo / projSlug
+     in index.html. Empty, or equal to the original = back to the original. */
+  function ProjectIdentityEditor({ p, L, save, note }) {
+    const info = L.info || {};
+    const origTitle = (p.__orig && 'title' in p.__orig) ? p.__orig.title : p.title;
+    const setInfo = (k, v) => {
+      const n = { ...info, [k]: v };
+      Object.keys(n).forEach((key) => { if (n[key] == null || n[key] === '') delete n[key]; });
+      const nl = { ...L };
+      if (Object.keys(n).length) nl.info = n; else delete nl.info;
+      save(nl);
+    };
+    const slugIn = info.slug != null ? info.slug : p.id;
+    const clean = window.cleanProjSlug ? window.cleanProjSlug(slugIn) : slugIn;
+    const live = window.projSlug ? window.projSlug(p.id) : p.id;
+    const clash = clean && clean !== p.id && live === p.id;
+    return (
+      <>
+        <TweakText label="Title" value={info.title != null ? info.title : (origTitle || '')} placeholder={origTitle || ''}
+                   onChange={(v) => setInfo('title', v && v !== origTitle ? v : null)} />
+        <TweakText label="URL name" value={slugIn} placeholder={p.id}
+                   onChange={(v) => { const c = window.cleanProjSlug ? window.cleanProjSlug(v) : v; setInfo('slug', c && c !== p.id ? v : null); }} />
+        <div style={note}>
+          {clash
+            ? <>“{clean}” is already used by another project — the address stays #/project/{p.id}.</>
+            : <>Address: #/project/{live}{live !== p.id ? <> (the old #/project/{p.id} still works). Assets folder stays “{p.id}” until it’s renamed in the code.</> : null}</>}
+        </div>
+      </>
+    );
+  }
   function ProjectThumbEditor({ p, L, save, note }) {
     const all = React.useMemo(bioVideoOptions, []);
     const orig = (p.__orig && 'thumb' in p.__orig) ? p.__orig.thumb : p.thumb;
@@ -1284,7 +1356,8 @@
     const projs = (window.projects || []).filter((p) => (p.content && p.content.length) || isGal(p));
     const routePid = () => {
       const m = /#\/project\/([^/?]+)/.exec(location.hash || '');
-      return m && projs.some((p) => p.id === m[1]) ? m[1] : null;
+      const id = m && (window.projIdFromSlug ? window.projIdFromSlug(decodeURIComponent(m[1])) : m[1]);
+      return id && projs.some((p) => p.id === id) ? id : null;
     };
     const [pid, setPid] = React.useState(() => routePid() || (projs[0] && projs[0].id));
     React.useEffect(() => {
@@ -1334,11 +1407,12 @@
     const touched = !!(L.order || Object.keys(ov).length || L.info);
     const strict = L.flow ? L.flow !== 'fill' : !!(L.order || Object.keys(ov).length);
     return (
-      <TweakSection label="Page content" sub collapsible defaultOpen={false}>
+      <TweakSection label="Individual page content" sub collapsible defaultOpen={false}>
         <TweakSelect label="Project" value={pid || ''}
                      options={projs.map((x) => ({ value: x.id, label: (x.title || x.id) + (layout[x.id] ? '  •' : '') }))}
                      onChange={(v) => setPid(v)} />
         <div style={note}>Follows the project page you open. Hover a block below to outline it on the page. • = has edits.</div>
+        {p ? <ProjectIdentityEditor p={p} L={L} save={save} note={note} /> : null}
         {p ? <ProjectThumbEditor p={p} L={L} save={save} note={note} /> : null}
         {p ? (
           <ProjectInfoEditor p={p} L={L} save={save} btn={btn} note={note}>
@@ -2187,6 +2261,12 @@
 
         {/* ── GALLERY DISPLAY — multi-row grid, scrolls horizontally ───── */}
         <TweakSection label="Gallery Display" sub collapsible defaultOpen={false}>
+          {/* GALLERY ON/OFF — off: list display only, no switch button */}
+          <TweakToggle label="Enable gallery" value={t.galleryOn !== false}
+                       onChange={(v) => setTweak('galleryOn', v)} />
+          {t.galleryOn === false ? (
+            <div style={{ fontSize: 10.5, lineHeight: 1.35, color: 'rgba(41,38,27,.5)', marginTop: -4 }}>Off: visitors only see the list display, and the switch button is hidden.</div>
+          ) : (<>
           {/* aspect */}
           <TweakRadio  label="Aspect" value={t.galConform !== false ? 'conform' : 'free'}
                        options={['free', 'conform']}
@@ -2204,9 +2284,8 @@
           {/* gallery-specific hover-info type sizes (independent of the list
               display's title/mini/tag sizes) */}
           <TweakSection label="Info text" sub collapsible defaultOpen={false}>
-            <TweakToggle label="Show all (even unhovered)" value={!!t.galInfoAlways}
-                         onChange={(v) => setTweak('galInfoAlways', v)} />
-            {/* per-part visibility — grouped at the top beneath Show all */}
+            {/* ONE info block in a fixed place; its text swaps with the hovered
+                thumbnail (gallery-display.js #gal-info-fixed) */}
             <TweakToggle label="Show title" value={t.galInfoTitle !== false}
                          onChange={(v) => setTweak('galInfoTitle', v)} />
             <TweakToggle label="Show mini description" value={t.galInfoMini !== false}
@@ -2230,38 +2309,22 @@
                            onChange={(v) => setTweak('galTagSize', v)} />
             </TweakSection>
 
-            {/* POSITION — align + global X/Y + the per-project nudges */}
+            {/* POSITION — where the one info block sits: X from the content
+                section's left edge, Y from the window top, its width, and the
+                text alignment inside it */}
             <TweakSection label="Position" sub collapsible defaultOpen={false}>
               <TweakRadio  label="Align" value={t.galInfoAlign || 'center'}
                            options={['left', 'center', 'right']}
                            onChange={(v) => setTweak('galInfoAlign', v)} />
-              <TweakSlider label="Position X" value={t.galInfoX != null ? t.galInfoX : 0}
-                           min={-300} max={300} step={1} unit="px"
-                           onChange={(v) => setTweak('galInfoX', v)} />
-              <TweakSlider label="Position Y" value={t.galInfoY != null ? t.galInfoY : 0}
-                           min={-300} max={300} step={1} unit="px"
-                           onChange={(v) => setTweak('galInfoY', v)} />
-
-              {/* per-project X/Y nudge of each info block (on top of the global
-                  Position X/Y). Each project gets its own pair of sliders. */}
-              <TweakSection label="Per project" sub collapsible defaultOpen={false}>
-                {(window.projects || []).filter((p) => !p.hidden).map((p) => {
-                  var pos = (t.galInfoPos && t.galInfoPos[p.id]) || {};
-                  var setPos = (axis, v) => setTweak('galInfoPos', Object.assign({}, t.galInfoPos, {
-                    [p.id]: Object.assign({ x: 0, y: 0 }, pos, { [axis]: v })
-                  }));
-                  return (
-                    <TweakSection key={p.id} label={p.title} sub collapsible defaultOpen={false}>
-                      <TweakSlider label="X" value={pos.x != null ? pos.x : 0}
-                                   min={-300} max={300} step={1} unit="px"
-                                   onChange={(v) => setPos('x', v)} />
-                      <TweakSlider label="Y" value={pos.y != null ? pos.y : 0}
-                                   min={-300} max={300} step={1} unit="px"
-                                   onChange={(v) => setPos('y', v)} />
-                    </TweakSection>
-                  );
-                })}
-              </TweakSection>
+              <TweakSlider label="X" value={t.galInfoPosX != null ? t.galInfoPosX : 93}
+                           min={0} max={1400} step={1} unit="px"
+                           onChange={(v) => setTweak('galInfoPosX', v)} />
+              <TweakSlider label="Y" value={t.galInfoPosY != null ? t.galInfoPosY : 180}
+                           min={0} max={1000} step={1} unit="px"
+                           onChange={(v) => setTweak('galInfoPosY', v)} />
+              <TweakSlider label="Width" value={t.galInfoWidth != null ? t.galInfoWidth : 600}
+                           min={100} max={1400} step={1} unit="px"
+                           onChange={(v) => setTweak('galInfoWidth', v)} />
             </TweakSection>
           </TweakSection>
 
@@ -2298,9 +2361,28 @@
             <TweakSlider label="Rows Y" value={t.galRowY != null ? t.galRowY : 120}
                          min={0} max={600} step={1} unit="px"
                          onChange={(v) => setTweak('galRowY', v)} />
-            <TweakRadio  label="Align" value={t.galRowAlign || 'top'}
-                         options={['top', 'center', 'bottom']}
-                         onChange={(v) => setTweak('galRowAlign', v)} />
+            {/* HORIZONTAL ALIGN (free aspect): how rows of different widths
+                line up; justify by spacing (gaps grow, height kept) or by row
+                height (gaps kept, each row rescaled to one shared width) */}
+            {t.galConform === false && (
+              <>
+                <TweakRadio  label="Horizontal align" value={t.galRowHAlign || 'left'}
+                             options={['left', 'center', 'right', 'justify']}
+                             onChange={(v) => setTweak('galRowHAlign', v)} />
+                {t.galRowHAlign === 'justify' && (
+                  <TweakRadio label="Justify by" value={t.galRowJustify === 'height' ? 'height' : 'spacing'}
+                              options={[{ value: 'spacing', label: 'Spacing' }, { value: 'height', label: 'Row height' }]}
+                              onChange={(v) => setTweak('galRowJustify', v)} />
+                )}
+              </>
+            )}
+            {/* VERTICAL ALIGN only matters when tiles in a row differ in height:
+                free aspect with conformity below 1 */}
+            {t.galConform === false && (t.galRowConformity != null ? t.galRowConformity : 1) < 1 && (
+              <TweakRadio  label="Vertical align" value={t.galRowAlign || 'top'}
+                           options={['top', 'center', 'bottom']}
+                           onChange={(v) => setTweak('galRowAlign', v)} />
+            )}
           </TweakSection>
 
           <TweakSection label="Scroll" sub collapsible defaultOpen={false}>
@@ -2387,6 +2469,7 @@
           </TweakSection>
 
           </TweakSection>{/* end States */}
+          </>)}
         </TweakSection>{/* end Gallery Display */}
 
         {/* ── SWITCH BUTTON (List ⇄ Gallery toggle) ───────────────────── */}
@@ -2627,8 +2710,13 @@
 
         {/* ── HOME REEL (hero) ────────────────────────────────────────── */}
         <TweakSection label="Reel (home hero)" top collapsible defaultOpen={false}>
+          {/* Show video: on/off for the video only — Full page still decides
+              the layout either way */}
+          <TweakToggle label="Show video" value={t.reelOn !== false}
+                       onChange={(v) => setTweak('reelOn', v)} />
           <TweakToggle label="Full page" value={!!t.reelFull}
                        onChange={(v) => setTweak('reelFull', v)} />
+          <ReelSourceEditor t={t} setTweak={setTweak} />
           <TweakSection label="Bounding box" sub collapsible defaultOpen={false}>
             <TweakRadio  label="Scaling" value={(t.reelBoxMode || 'stretch')}
                          options={[{ value: 'stretch', label: 'Stretch' }, { value: 'uniform', label: 'Uniform' }, { value: 'fixed', label: 'Fixed' }]}
@@ -2713,13 +2801,6 @@
             <TweakSlider label="Position Y" value={t.reelVideoY != null ? t.reelVideoY : 50}
                          min={0} max={100} step={1} unit="%"
                          onChange={(v) => setTweak('reelVideoY', v)} />
-          </TweakSection>
-          <TweakSection label="Colour overlay" sub collapsible defaultOpen={false}>
-            <ColorHexRow label="Colour" value={t.reelTintColor || '#000000'}
-                         onChange={(v) => setTweak('reelTintColor', v)} />
-            <TweakSlider label="Visibility" value={t.reelTintOpacity != null ? t.reelTintOpacity : 0}
-                         min={0} max={100} step={1} unit="%"
-                         onChange={(v) => setTweak('reelTintOpacity', v)} />
           </TweakSection>
         </TweakSection>
 
@@ -2925,140 +3006,146 @@
 
         {/* ── PROJECT PAGE ────────────────────────────────────────────── */}
         <TweakSection label="Project page" top collapsible defaultOpen={false}>
-          <TweakSlider label="Margin X" value={t.projMarginX != null ? t.projMarginX : 24}
-                       min={0} max={160} step={1} unit="px"
-                       onChange={(v) => setTweak('projMarginX', v)} />
-          <TweakSlider label="Margin Y" value={t.projMarginY != null ? t.projMarginY : 24}
-                       min={0} max={160} step={1} unit="px"
-                       onChange={(v) => setTweak('projMarginY', v)} />
-          <TweakRadio  label="Column align" value={t.projColAlign || 'top'}
-                       options={['top', 'center', 'bottom']}
-                       onChange={(v) => setTweak('projColAlign', v)} />
-          <ProjectContentEditor t={t} setTweak={setTweak} />
-          <TweakSection label="Images" sub collapsible defaultOpen={false}>
-            <TweakSlider label="Gap X" value={t.projGapX != null ? t.projGapX : 12}
-                         min={0} max={120} step={1} unit="px"
-                         onChange={(v) => setTweak('projGapX', v)} />
-            <TweakSlider label="Gap Y" value={t.projGapY != null ? t.projGapY : 12}
-                         min={0} max={120} step={1} unit="px"
-                         onChange={(v) => setTweak('projGapY', v)} />
-          </TweakSection>
-
-          <TweakSection label="Expanded media" sub collapsible defaultOpen={false}>
-            <div style={{ fontSize: 10.5, lineHeight: 1.35, color: 'rgba(41,38,27,.5)' }}>Images and videos opened by clicking them on a project page.</div>
-            <ExpandOverRadio value={t.lbOver === 'main' ? 'main' : 'window'}
-                             onChange={(v) => setTweak('lbOver', v)} />
-            <TweakSlider label="Expanded size" value={t.lightboxSize != null ? t.lightboxSize : 0.75}
-                         min={0.4} max={1.0} step={0.05}
-                         onChange={(v) => setTweak('lightboxSize', v)} />
-            <TweakSlider label="Background blur" value={t.lbBlur != null ? t.lbBlur : 20}
-                         min={0} max={60} step={1} unit="px"
-                         onChange={(v) => setTweak('lbBlur', v)} />
-            <TweakSlider label="Background fade" value={t.lbFade != null ? t.lbFade : 60}
-                         min={0} max={100} step={1} unit="%"
-                         onChange={(v) => setTweak('lbFade', v)} />
-            <div style={{ fontSize: 10.5, lineHeight: 1.35, color: 'rgba(41,38,27,.5)', marginTop: -4 }}>Fade = how much of the page colour covers the blurred page behind (0% = none, 100% = solid).</div>
-            <CloseCursorRadio t={t} setTweak={setTweak} />
-          </TweakSection>
-
-          <TweakSection label="Texts" sub collapsible defaultOpen={false}>
-            <TweakSlider label="Text space above" value={t.projTextMarginTop != null ? t.projTextMarginTop : 24}
-                         min={0} max={200} step={1} unit="px"
-                         onChange={(v) => setTweak('projTextMarginTop', v)} />
-            <TweakSlider label="Text space below" value={t.projTextMarginBottom != null ? t.projTextMarginBottom : 24}
-                         min={0} max={200} step={1} unit="px"
-                         onChange={(v) => setTweak('projTextMarginBottom', v)} />
-            <TweakSlider label="Text max width" value={t.projTextMaxW != null ? t.projTextMaxW : 560}
-                         min={240} max={1000} step={1} unit="px"
-                         onChange={(v) => setTweak('projTextMaxW', v)} />
-            <TweakSlider label="Title to body spacing" value={t.projTextTitleGap != null ? t.projTextTitleGap : 12}
-                         min={0} max={80} step={1} unit="px"
-                         onChange={(v) => setTweak('projTextTitleGap', v)} />
-            <TweakToggle label="Title underline" value={t.projTitleRule === true}
-                         onChange={(v) => setTweak('projTitleRule', v)} />
-            {t.projTitleRule === true ? (
-              <ColorHexRow label="Underline color" value={t.projTitleRuleColor || '@colorBorder'}
-                           onChange={(v) => setTweak('projTitleRuleColor', v)} />
-            ) : null}
-            <TweakSection label="Colors" sub collapsible defaultOpen={false}>
-              <ColorHexRow label="Text title" value={t.projTitleColor || '@colorText'}
-                           onChange={(v) => setTweak('projTitleColor', v)} />
-              <ColorHexRow label="Text body" value={t.projBodyColor || '@colorMuted'}
-                           onChange={(v) => setTweak('projBodyColor', v)} />
+          {/* GENERAL — settings shared by EVERY project page */}
+          <TweakSection label="General project settings" sub collapsible defaultOpen={false}>
+            <TweakSection label="Page spacing" sub collapsible defaultOpen={false}>
+              <TweakSlider label="Margin X" value={t.projMarginX != null ? t.projMarginX : 24}
+                           min={0} max={160} step={1} unit="px"
+                           onChange={(v) => setTweak('projMarginX', v)} />
+              <TweakSlider label="Margin Y" value={t.projMarginY != null ? t.projMarginY : 24}
+                           min={0} max={160} step={1} unit="px"
+                           onChange={(v) => setTweak('projMarginY', v)} />
+              <TweakRadio  label="Column align" value={t.projColAlign || 'top'}
+                           options={['top', 'center', 'bottom']}
+                           onChange={(v) => setTweak('projColAlign', v)} />
             </TweakSection>
-            <TweakSection label="Title glyph" sub collapsible defaultOpen={false}>
-              <TweakToggle label="Show glyph" value={t.projGlyphShow !== false}
-                           onChange={(v) => setTweak('projGlyphShow', v)} />
-              {t.projGlyphShow !== false ? (
-                <>
-                  <GlyphSelect t={t} setTweak={setTweak} k="projGlyph" value={t.projGlyph != null ? t.projGlyph : '→'} empty=""
-                               presets={[
-                                 { value: '→', label: '→  Arrow' }, { value: '↳', label: '↳  Return arrow' },
-                                 { value: '↘', label: '↘  Diagonal arrow' }, { value: '›', label: '›  Chevron' },
-                                 { value: '»', label: '»  Double chevron' }, { value: '•', label: '•  Bullet' },
-                                 { value: '—', label: '—  Dash' }, { value: '+', label: '+  Plus' },
-                                 { value: '*', label: '*  Asterisk' }, { value: '■', label: '■  Square' },
-                                 { value: '●', label: '●  Circle' }, { value: '◆', label: '◆  Diamond' },
-                                 { value: '▸', label: '▸  Triangle' }, { value: '✳', label: '✳  Star' }
-                               ]} />
-                  <ColorHexRow label="Color" value={t.projGlyphColor || '@colorMuted'}
-                               onChange={(v) => setTweak('projGlyphColor', v)} />
-                  <TweakSlider label="Gap after" value={t.projGlyphGap != null ? t.projGlyphGap : 10}
-                               min={0} max={60} step={1} unit="px"
-                               onChange={(v) => setTweak('projGlyphGap', v)} />
-                </>
+            <TweakSection label="Images" sub collapsible defaultOpen={false}>
+              <TweakSlider label="Gap X" value={t.projGapX != null ? t.projGapX : 12}
+                           min={0} max={120} step={1} unit="px"
+                           onChange={(v) => setTweak('projGapX', v)} />
+              <TweakSlider label="Gap Y" value={t.projGapY != null ? t.projGapY : 12}
+                           min={0} max={120} step={1} unit="px"
+                           onChange={(v) => setTweak('projGapY', v)} />
+            </TweakSection>
+
+            <TweakSection label="Expanded media" sub collapsible defaultOpen={false}>
+              <div style={{ fontSize: 10.5, lineHeight: 1.35, color: 'rgba(41,38,27,.5)' }}>Images and videos opened by clicking them on a project page.</div>
+              <ExpandOverRadio value={t.lbOver === 'main' ? 'main' : 'window'}
+                               onChange={(v) => setTweak('lbOver', v)} />
+              <TweakSlider label="Expanded size" value={t.lightboxSize != null ? t.lightboxSize : 0.75}
+                           min={0.4} max={1.0} step={0.05}
+                           onChange={(v) => setTweak('lightboxSize', v)} />
+              <TweakSlider label="Background blur" value={t.lbBlur != null ? t.lbBlur : 20}
+                           min={0} max={60} step={1} unit="px"
+                           onChange={(v) => setTweak('lbBlur', v)} />
+              <TweakSlider label="Background fade" value={t.lbFade != null ? t.lbFade : 60}
+                           min={0} max={100} step={1} unit="%"
+                           onChange={(v) => setTweak('lbFade', v)} />
+              <div style={{ fontSize: 10.5, lineHeight: 1.35, color: 'rgba(41,38,27,.5)', marginTop: -4 }}>Fade = how much of the page colour covers the blurred page behind (0% = none, 100% = solid).</div>
+              <CloseCursorRadio t={t} setTweak={setTweak} />
+            </TweakSection>
+
+            <TweakSection label="Texts" sub collapsible defaultOpen={false}>
+              <TweakSlider label="Text space above" value={t.projTextMarginTop != null ? t.projTextMarginTop : 24}
+                           min={0} max={200} step={1} unit="px"
+                           onChange={(v) => setTweak('projTextMarginTop', v)} />
+              <TweakSlider label="Text space below" value={t.projTextMarginBottom != null ? t.projTextMarginBottom : 24}
+                           min={0} max={200} step={1} unit="px"
+                           onChange={(v) => setTweak('projTextMarginBottom', v)} />
+              <TweakSlider label="Text max width" value={t.projTextMaxW != null ? t.projTextMaxW : 560}
+                           min={240} max={1000} step={1} unit="px"
+                           onChange={(v) => setTweak('projTextMaxW', v)} />
+              <TweakSlider label="Title to body spacing" value={t.projTextTitleGap != null ? t.projTextTitleGap : 12}
+                           min={0} max={80} step={1} unit="px"
+                           onChange={(v) => setTweak('projTextTitleGap', v)} />
+              <TweakToggle label="Title underline" value={t.projTitleRule === true}
+                           onChange={(v) => setTweak('projTitleRule', v)} />
+              {t.projTitleRule === true ? (
+                <ColorHexRow label="Underline color" value={t.projTitleRuleColor || '@colorBorder'}
+                             onChange={(v) => setTweak('projTitleRuleColor', v)} />
               ) : null}
-            </TweakSection>
-          </TweakSection>
-
-          <TweakSection label="Dividers" sub collapsible defaultOpen={false}>
-            <TweakToggle label="Show dividers" value={t.projDividersShow !== false}
-                         onChange={(v) => setTweak('projDividersShow', v)} />
-            <TweakToggle label="Full length" value={t.projDividerFull === true}
-                         onChange={(v) => setTweak('projDividerFull', v)} />
-            <TweakSlider label="Divider space above" value={t.projDividerSpaceAbove != null ? t.projDividerSpaceAbove : 24}
-                         min={0} max={200} step={1} unit="px"
-                         onChange={(v) => setTweak('projDividerSpaceAbove', v)} />
-            <TweakSlider label="Divider space below" value={t.projDividerSpaceBelow != null ? t.projDividerSpaceBelow : 24}
-                         min={0} max={200} step={1} unit="px"
-                         onChange={(v) => setTweak('projDividerSpaceBelow', v)} />
-          </TweakSection>
-
-          <TweakSection label="Toolbar spacing" sub collapsible defaultOpen={false}>
-            {[['Title', 'projTitleGapTop', 0, 'projTitleGapBot', 4],
-              ['Year', 'projYearGapTop', 0, 'projYearGapBot', 16],
-              ['Tags', 'projTagsGapTop', 0, 'projTagsGapBot', 16],
-              ['Description', 'projDescGapTop', 0, 'projDescGapBot', 0],
-              ['Buttons', 'playGap', 24, 'playGapBelow', 0]].map(([lbl, kT, dT, kB, dB]) => (
-              <TweakSection key={kT} label={lbl} sub collapsible defaultOpen={false}>
-                <TweakSlider label="Space above" value={t[kT] != null ? t[kT] : dT}
-                             min={0} max={300} step={1} unit="px"
-                             onChange={(v) => setTweak(kT, v)} />
-                <TweakSlider label="Space below" value={t[kB] != null ? t[kB] : dB}
-                             min={0} max={300} step={1} unit="px"
-                             onChange={(v) => setTweak(kB, v)} />
-                {kT === 'playGap' ? (
-                  <TweakSlider label="Space between" value={t.btnGap != null ? t.btnGap : 12}
-                               min={0} max={120} step={1} unit="px"
-                               onChange={(v) => setTweak('btnGap', v)} />
+              <TweakSection label="Colors" sub collapsible defaultOpen={false}>
+                <ColorHexRow label="Text title" value={t.projTitleColor || '@colorText'}
+                             onChange={(v) => setTweak('projTitleColor', v)} />
+                <ColorHexRow label="Text body" value={t.projBodyColor || '@colorMuted'}
+                             onChange={(v) => setTweak('projBodyColor', v)} />
+              </TweakSection>
+              <TweakSection label="Title glyph" sub collapsible defaultOpen={false}>
+                <TweakToggle label="Show glyph" value={t.projGlyphShow !== false}
+                             onChange={(v) => setTweak('projGlyphShow', v)} />
+                {t.projGlyphShow !== false ? (
+                  <>
+                    <GlyphSelect t={t} setTweak={setTweak} k="projGlyph" value={t.projGlyph != null ? t.projGlyph : '→'} empty=""
+                                 presets={[
+                                   { value: '→', label: '→  Arrow' }, { value: '↳', label: '↳  Return arrow' },
+                                   { value: '↘', label: '↘  Diagonal arrow' }, { value: '›', label: '›  Chevron' },
+                                   { value: '»', label: '»  Double chevron' }, { value: '•', label: '•  Bullet' },
+                                   { value: '—', label: '—  Dash' }, { value: '+', label: '+  Plus' },
+                                   { value: '*', label: '*  Asterisk' }, { value: '■', label: '■  Square' },
+                                   { value: '●', label: '●  Circle' }, { value: '◆', label: '◆  Diamond' },
+                                   { value: '▸', label: '▸  Triangle' }, { value: '✳', label: '✳  Star' }
+                                 ]} />
+                    <ColorHexRow label="Color" value={t.projGlyphColor || '@colorMuted'}
+                                 onChange={(v) => setTweak('projGlyphColor', v)} />
+                    <TweakSlider label="Gap after" value={t.projGlyphGap != null ? t.projGlyphGap : 10}
+                                 min={0} max={60} step={1} unit="px"
+                                 onChange={(v) => setTweak('projGlyphGap', v)} />
+                  </>
                 ) : null}
               </TweakSection>
-            ))}
-          </TweakSection>
-
-          <TweakSection label="Buttons" sub collapsible defaultOpen={false}>
-            <TweakSection label="Text button" sub collapsible defaultOpen={false}>
-              <div style={{ fontSize: 10.5, lineHeight: 1.35, color: 'rgba(41,38,27,.5)' }}>
-                Shared look for every text button. Add / remove buttons, links, own labels and image buttons per project in Page content → Toolbar → Buttons.
-              </div>
-              <TweakText   label="Text" value={t.playLabel != null ? t.playLabel : 'Play'}
-                           onChange={(v) => setTweak('playLabel', v)} />
-              <TweakRadio  label="Align (button row)" value={t.playAlign || 'left'}
-                           options={['left', 'center', 'right']}
-                           onChange={(v) => setTweak('playAlign', v)} />
-              <StateStack fam="play" states={TWO_STATES} t={t} setTweak={setTweak} />
             </TweakSection>
-          </TweakSection>
+
+            <TweakSection label="Dividers" sub collapsible defaultOpen={false}>
+              <TweakToggle label="Show dividers" value={t.projDividersShow !== false}
+                           onChange={(v) => setTweak('projDividersShow', v)} />
+              <TweakToggle label="Full length" value={t.projDividerFull === true}
+                           onChange={(v) => setTweak('projDividerFull', v)} />
+              <TweakSlider label="Divider space above" value={t.projDividerSpaceAbove != null ? t.projDividerSpaceAbove : 24}
+                           min={0} max={200} step={1} unit="px"
+                           onChange={(v) => setTweak('projDividerSpaceAbove', v)} />
+              <TweakSlider label="Divider space below" value={t.projDividerSpaceBelow != null ? t.projDividerSpaceBelow : 24}
+                           min={0} max={200} step={1} unit="px"
+                           onChange={(v) => setTweak('projDividerSpaceBelow', v)} />
+            </TweakSection>
+
+            <TweakSection label="Toolbar spacing" sub collapsible defaultOpen={false}>
+              {[['Title', 'projTitleGapTop', 0, 'projTitleGapBot', 4],
+                ['Year', 'projYearGapTop', 0, 'projYearGapBot', 16],
+                ['Tags', 'projTagsGapTop', 0, 'projTagsGapBot', 16],
+                ['Description', 'projDescGapTop', 0, 'projDescGapBot', 0],
+                ['Buttons', 'playGap', 24, 'playGapBelow', 0]].map(([lbl, kT, dT, kB, dB]) => (
+                <TweakSection key={kT} label={lbl} sub collapsible defaultOpen={false}>
+                  <TweakSlider label="Space above" value={t[kT] != null ? t[kT] : dT}
+                               min={0} max={300} step={1} unit="px"
+                               onChange={(v) => setTweak(kT, v)} />
+                  <TweakSlider label="Space below" value={t[kB] != null ? t[kB] : dB}
+                               min={0} max={300} step={1} unit="px"
+                               onChange={(v) => setTweak(kB, v)} />
+                  {kT === 'playGap' ? (
+                    <TweakSlider label="Space between" value={t.btnGap != null ? t.btnGap : 12}
+                                 min={0} max={120} step={1} unit="px"
+                                 onChange={(v) => setTweak('btnGap', v)} />
+                  ) : null}
+                </TweakSection>
+              ))}
+            </TweakSection>
+
+            <TweakSection label="Buttons" sub collapsible defaultOpen={false}>
+              <TweakSection label="Text button" sub collapsible defaultOpen={false}>
+                <div style={{ fontSize: 10.5, lineHeight: 1.35, color: 'rgba(41,38,27,.5)' }}>
+                  Shared look for every text button. Add / remove buttons, links, own labels and image buttons per project in Individual page content → Toolbar → Buttons.
+                </div>
+                <TweakText   label="Text" value={t.playLabel != null ? t.playLabel : 'Play'}
+                             onChange={(v) => setTweak('playLabel', v)} />
+                <TweakRadio  label="Align (button row)" value={t.playAlign || 'left'}
+                             options={['left', 'center', 'right']}
+                             onChange={(v) => setTweak('playAlign', v)} />
+                <StateStack fam="play" states={TWO_STATES} t={t} setTweak={setTweak} />
+              </TweakSection>
+            </TweakSection>
+          </TweakSection>{/* end General project settings */}
+          {/* INDIVIDUAL — one project at a time (picker inside) */}
+          <ProjectContentEditor t={t} setTweak={setTweak} />
         </TweakSection>
 
         {/* ── ABOUT PAGE ──────────────────────────────────────────────── */}
@@ -3174,6 +3261,9 @@
                          onChange={(v) => setTweak('pgPushOn', v)} />
             {t.pgPushOn !== false ? (
               <>
+            <TweakRadio  label="Direction" value={t.pgPushDir === 'horizontal' || t.pgPushDir === 'vertical' ? t.pgPushDir : 'all'}
+                         options={[{ value: 'all', label: 'All' }, { value: 'horizontal', label: 'Horizontal' }, { value: 'vertical', label: 'Vertical' }]}
+                         onChange={(v) => setTweak('pgPushDir', v)} />
             <TweakSlider label="Push strength" value={t.pgPush != null ? t.pgPush : 1}
                          min={0} max={1.5} step={0.05}
                          onChange={(v) => setTweak('pgPush', v)} />
@@ -3183,7 +3273,7 @@
             <TweakSlider label="Min spacing" value={Math.round((t.pgPushMin != null ? t.pgPushMin : 0.4) * 100)}
                          min={0} max={100} step={5} unit="%"
                          onChange={(v) => setTweak('pgPushMin', v / 100)} />
-            <div style={{ fontSize: 10.5, lineHeight: 1.35, color: 'rgba(41,38,27,.5)', marginTop: -4 }}>Strength = how far the clips touching the hovered one move (1 = they keep their full gap). Reach = how far the push carries outward, each ring weaker by the same proportion (0 = touching clips only). Min spacing = the smallest gap any two clips may close to (% of the normal gap) — clips that would get closer push their neighbour instead, so nothing ever touches or slides under another.</div>
+            <div style={{ fontSize: 10.5, lineHeight: 1.35, color: 'rgba(41,38,27,.5)', marginTop: -4 }}>Strength = how far the clips touching the hovered one move (1 = they keep their full gap). Reach = how far the push carries outward, each ring weaker by the same proportion (0 = touching clips only). Min spacing = the smallest gap any two clips may close to (% of the normal gap) — clips that would get closer push their neighbour instead, so nothing ever touches or slides under another. Direction: All pushes every clip around the hovered one; Horizontal only the clips to its left and right; Vertical only the clips above and below.</div>
               </>
             ) : (
               <div style={{ fontSize: 10.5, lineHeight: 1.35, color: 'rgba(41,38,27,.5)', marginTop: -4 }}>Off: the hovered clip grows over its neighbours.</div>
@@ -3267,8 +3357,11 @@
     );
   }
 
+  /* mount ONCE per page: a second run of this file (a double load) must not
+     add a second React root — that showed two Tweaks panels */
   const root = document.getElementById('tweaks-root');
-  if (root && !window.__MOBILE__ && window.ReactDOM && window.ReactDOM.createRoot) {
-    ReactDOM.createRoot(root).render(<App />);
+  if (root && !window.__MOBILE__ && !window.__TWEAKS_ROOT && window.ReactDOM && window.ReactDOM.createRoot) {
+    window.__TWEAKS_ROOT = ReactDOM.createRoot(root);
+    window.__TWEAKS_ROOT.render(<App />);
   }
 })();

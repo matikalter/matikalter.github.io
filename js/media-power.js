@@ -34,6 +34,8 @@
                             the galleries own their build/destroy lifecycle.
                             Suspend still pauses them (and resume replays them).
      list / gallery thumbs  on screen by construction — never gated.
+     #home-reel-video       the internal home reel — HomeIntro loads / pauses
+                            / unloads it with the reveal.
 
    Auto-pauses are stamped data-mp-auto so (a) a user's OWN pause is never
    undone, and (b) the richvideo control set doesn't flash its "paused" state
@@ -45,7 +47,7 @@
   'use strict';
 
   /* videos owned by another controller — never tracked, never viewport-gated */
-  var SKIP = '.lp-gif-media, #gal-vpool video, #pg-vpool video, #home-reel-alt video,' +
+  var SKIP = '.lp-gif-media, #gal-vpool video, #pg-vpool video, #home-reel-alt video, #home-reel-video,' +
              '.list-thumb-media video, .gal-thumb video';
 
   var tracked = [], scanQ = 0, passQ = 0;

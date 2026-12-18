@@ -869,7 +869,7 @@
     max-width: var(--mini-max-w, 480px);
   }
   .mini-tags-layer.hidden { display: none; }
-  .mini-tags-layer .tag-pill { pointer-events: auto; cursor: pointer; }
+  .mini-tags-layer .tag-pill { pointer-events: none; cursor: default; }
   /* ONE hit area spanning the whole mini block (description + the gaps + the
      tag row), so moving the cursor anywhere over/between them reads as a single
      hoverable link to the project instead of a patchwork of hot glyphs. Sits
@@ -880,7 +880,7 @@
     pointer-events: auto; cursor: pointer;
     display: none;
   }
-  .mini-hit.on { display: block; }
+  .mini-hit.on { display: none; }   /* retired: only the title is clickable now */
   .mini-desc {
     font-size:      var(--mini-size);
     font-weight:    var(--mini-weight);
@@ -890,10 +890,10 @@
     margin-bottom: 16px;
     text-wrap: pretty;
   }
-  .mini-info .tag-row { pointer-events: auto; }
-  /* the mini description is a link to its project (list display only — gallery
-     mode forces the whole layer inert further down) */
-  .mini-desc { pointer-events: auto; cursor: pointer; width: fit-content; max-width: 100%; }
+  /* ONLY THE TITLE is a link to the project: the mini description + tags are
+     plain text (no hover, no click, no pointer) and let the pointer through */
+  .mini-info .tag-row { pointer-events: none; }
+  .mini-desc { pointer-events: none; cursor: default; width: fit-content; max-width: 100%; }
 
   /* ── INVERT-OVER-IMAGES (mix-blend difference) — TITLE ONLY ──
      The centered project titles sit over thumbnails of any colour.
@@ -1908,8 +1908,6 @@
     transform-origin: 0 0;
   }
   .home-reel-shield { position: absolute; inset: 0; }
-  /* colour wash over the video. Opacity IS the control (0% = invisible, 100% =
-     the flat colour), so it can never eat the hit-test or the scroll. */
   /* BIO-LINK HOVER VIDEOS: one <video> per clip, stacked inside the reel's
      frame with the same 1px overscan as the iframe, cover-cropped to the 16:9
      frame (so the reel's size, Fit/Fill and bounding box all apply). Hidden
@@ -1955,12 +1953,16 @@
     text-decoration-thickness: var(--link-ul-w, 1px);
     text-underline-offset: var(--link-ul-off, 0.16em);
   }
-  .home-reel-tint {
-    position: absolute; inset: 0;
-    pointer-events: none;
-    background: var(--reel-tint, #000);
-    opacity: var(--reel-tint-op, 0);
+  /* INTERNAL reel video — same 1px overscan as the iframe; the frame is 16:9
+     so cover only crops a non-16:9 file. Hidden until it has a frame. */
+  #home-reel-video {
+    position: absolute; top: -1px; left: -1px;
+    width: calc(100% + 2px); height: calc(100% + 2px); max-width: none;
+    object-fit: cover; display: block; pointer-events: none;
+    visibility: hidden;
   }
+  html.reel-src-internal #home-reel-video.ready { visibility: visible; }
+  html:not(.reel-src-embed) #home-reel-iframe { visibility: hidden; }
 
   /* ── FULL-PAGE REEL MODE (html.reel-full) ──
      The reel spans the WHOLE page (toolbar included) and sits BEHIND the
@@ -2024,6 +2026,7 @@
      #home-view. The title stack, mini-info and tags layer are deliberately
      pointer-events:none with their rows/pills opting back in — leave them
      alone (a descendant's `auto` still hits through a `none` ancestor). */
+  html.no-gallery .display-switch { display: none !important; }
   .home-projects > .display-switch,
   .home-projects > .list-stage,
   .home-projects > .gallery-stage,
@@ -2230,6 +2233,29 @@
     justify-content: var(--gal-info-justify, center);
   }
   .gal-info .tag-pill { font-size: var(--gal-tag-size, var(--tags-size)); }
+  /* THE INFO BLOCK (gallery display): ONE block in a fixed place — X from the
+     content section's left edge (scaled), Y from the window top, Width — whose
+     text swaps with the hovered tile (js/gallery-display.js). Sits beside the
+     scrolling stage inside #home-projects, so it rides the intro slide but not
+     the horizontal scroll. Never takes the pointer. */
+  .gal-info-fixed {
+    display: none;
+    position: fixed;
+    left: calc(var(--left-w, var(--panel-w)) + var(--gal-info-px, 93px));
+    top: var(--gal-info-py, 180px);
+    width: var(--gal-info-w, 600px);
+    z-index: 20;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+  #home-view.mode-gallery .gal-info-fixed { display: block; }
+  .gal-info-fixed.show { opacity: 1; }
+  .gal-info-fixed .tag-pill { font-size: var(--gal-tag-size, var(--tags-size)); }
+  @media (prefers-reduced-motion: reduce) { .gal-info-fixed { transition: none; } }
+  /* JUSTIFY (spacing): rows stretch to the widest row and spread the extra
+     width between their tiles */
+  .gallery-grid.just-space > .gal-row { justify-content: space-between; }
   .gal-thumb {
     position: relative;
     width: 100%;
@@ -3021,11 +3047,12 @@
           <div class="home-reel-frame" id="home-reel-frame">
             <iframe id="home-reel-iframe" data-src="https://player.vimeo.com/video/1136277012?autoplay=1&muted=1&loop=1&byline=0&title=0&portrait=0&controls=0&dnt=1"
                     allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
+            <!-- INTERNAL reel (Reel → Source = Internal video): a local file,
+                 src set by js/home-intro.js only while it should play -->
+            <video id="home-reel-video" muted loop playsinline preload="none"></video>
             <!-- takes the hit-test off the cross-origin iframe so wheel/touch
                  reach the page — see .home-reel-shield -->
             <div class="home-reel-shield"></div>
-            <!-- flat colour wash over the video (Colour overlay tweaks) -->
-            <div class="home-reel-tint"></div>
           </div>
           <!-- bio-link hover media (created lazily by the bio-links script) —
                fills the BOUNDING BOX itself, not the 16:9 reel frame -->
@@ -3311,34 +3338,25 @@
     "bioScrollHide": true,
     "bioLinks": [
       {
-        "phrase": "animation",
-        "target": "loop-troupe",
-        "color": "#67c5a1",
-        "hoverColor": "#67c5a1",
-        "video": "assets\/loop-troupe\/Chef-06-Sound-web.mp4",
-        "mode": "filter",
-        "filter": "animation"
-      },
-      {
-        "phrase": "art direction,",
+        "phrase": "look,",
         "target": "bloom",
         "color": "#6daef3",
         "hoverColor": "#6daef3",
         "video": "assets\/bloom\/FlowerOpenCloseLoop_02.mp4",
         "mode": "filter",
-        "filter": "art-direction"
+        "filter": "all"
       },
       {
-        "phrase": "tech art,",
-        "target": "consumania",
-        "color": "#ce70e1",
-        "hoverColor": "#ce70e1",
-        "video": "assets\/consumania\/Breakout.mp4",
+        "phrase": "move",
+        "target": "loop-troupe",
+        "color": "#67c5a1",
+        "hoverColor": "#67c5a1",
+        "video": "assets\/loop-troupe\/CowboySam-01-Web.mp4",
         "mode": "filter",
-        "filter": "tech-art"
+        "filter": "all"
       },
       {
-        "phrase": "illustration",
+        "phrase": "feel.",
         "target": "illustrations",
         "color": "#e98181",
         "hoverColor": "#e98181",
@@ -3358,7 +3376,7 @@
     "bioScrollAnim": "slide",
     "bioShow": true,
     "bioAlign": "left",
-    "bioShort": "blends art direction, tech art, animation and illustration to shape how games look, move and feel.",
+    "bioShort": "is a game artist, animator and visual designer who shapes how worlds look, move and feel.",
     "socialDivider": false,
     "dividerY": 154,
     "gifShow": false,
@@ -3399,25 +3417,25 @@
     "listBorder": false,
     "listBorderW": 1,
     "listBorderColor": "#111111",
-    "galTitleSize": 60,
+    "galTitleSize": 70,
     "galTitleLeading": 0.95,
     "galShowHoverScale": false,
-    "galMiniSize": 16,
-    "galTagSize": 6,
+    "galMiniSize": 25,
+    "galTagSize": 16,
     "galScrollSpeed": 1.1,
     "galScrollSmoothing": 1,
     "galConform": false,
     "galAspect": "1:1",
     "galAspectFlip": true,
-    "galHoverScale": 1.2,
-    "galRows": 2,
-    "galRowThumbSize": 292,
+    "galHoverScale": 1.1,
+    "galRows": 3,
+    "galRowThumbSize": 172,
     "galRowConformity": 1,
     "galRowColGap": 16,
     "galRowRowGap": 14,
-    "galRowX": 43,
-    "galRowY": 217,
-    "galRowAlign": "center",
+    "galRowX": 248,
+    "galRowY": 349,
+    "galRowAlign": "bottom",
     "galRowRowOffset": 0,
     "galRowColOffset": 0,
     "galInactiveOpacity": 1,
@@ -3428,75 +3446,18 @@
     "galInactiveTint": "#a8b0ff",
     "galInactiveTintStrength": 0,
     "galInfoAlign": "left",
-    "galInfoX": 0,
-    "galInfoY": 0,
-    "galInfoAlways": false,
-    "galInfoPos": {
-      "the-last-question": {
-        "x": 278,
-        "y": 100
-      },
-      "bloom": {
-        "x": 281,
-        "y": -26
-      },
-      "being": {
-        "x": 90,
-        "y": -153
-      },
-      "loop-troupe": {
-        "x": -279,
-        "y": -109
-      },
-      "imprint": {
-        "x": -102,
-        "y": 100
-      },
-      "consumania": {
-        "x": -1,
-        "y": 149
-      },
-      "playground": {
-        "x": -168,
-        "y": 214
-      },
-      "combotics": {
-        "x": 172,
-        "y": 175
-      },
-      "tryst": {
-        "x": 126,
-        "y": 139
-      },
-      "noodle": {
-        "x": 184,
-        "y": 149
-      },
-      "lightricks": {
-        "x": 0,
-        "y": 229
-      },
-      "matilena": {
-        "x": 100,
-        "y": 170
-      },
-      "trial-and-error": {
-        "x": 146,
-        "y": 229
-      }
-    },
     "galInfoTitle": true,
     "galInfoMini": true,
-    "galInfoTags": false,
+    "galInfoTags": true,
     "galHoverOpacity": 1,
     "galHoverSaturation": 1,
     "galHoverBlur": 0,
     "galHoverShape": 100,
     "galHoverTint": "#000000",
     "galHoverTintStrength": 0,
-    "galUnselOpacity": 1,
+    "galUnselOpacity": 0.2,
     "galUnselSaturation": 1,
-    "galUnselBlur": 0,
+    "galUnselBlur": 2,
     "galUnselShape": 100,
     "galUnselTint": "#000000",
     "galUnselTintStrength": 0,
@@ -3526,11 +3487,11 @@
     "dispHovText": "#8089ef",
     "dispHovFill": "#ffffff",
     "dispHovOutline": "#8089ef",
-    "pgSpeed": 40,
-    "pgVSpeed": -40,
+    "pgSpeed": 0,
+    "pgVSpeed": 0,
     "pgWheelSpeed": 3,
-    "pgWheelInvert": true,
-    "pgFreeWheelDir": "diagonal",
+    "pgWheelInvert": false,
+    "pgFreeWheelDir": "vertical",
     "pgRowOffset": 0,
     "pgPush": 1,
     "pgPushMin": 0.3,
@@ -3542,7 +3503,7 @@
     "pgUnselRelease": 200,
     "pgUnselFadeBack": 0.45,
     "pgArrowsOn": true,
-    "pgArrowsMode": "all",
+    "pgArrowsMode": "vertical",
     "pgArrowGlyph": "🢑",
     "pgArrowSize": 33,
     "pgArrowDist": 24,
@@ -3550,13 +3511,13 @@
     "pgArrowsDragOnly": true,
     "pgOvBlur": 10,
     "pgOvFade": 80,
-    "pgOvOver": "main",
+    "pgOvOver": "window",
     "pgPushArea": 3,
     "pgHoverPause": false,
     "pgHoverPlay": false,
-    "pgRows": 3,
-    "pgConformity": 0.5,
-    "pgScrollMode": "free",
+    "pgRows": 4,
+    "pgConformity": 1,
+    "pgScrollMode": "vertical",
     "pgOrder": [
       "BM_1600x2000_10s_Slow_Web.mp4",
       "Main-Color-Blob-A-web.mp4",
@@ -3574,10 +3535,10 @@
       "FinalAliensLong-Web.mp4",
       "GamesAtTheAcademy_Short_Web.mp4"
     ],
-    "pgHoverScale": 2,
-    "pgHGap": 123,
-    "pgVGap": 117,
-    "pgThumbH": 160,
+    "pgHoverScale": 1.2,
+    "pgHGap": 74,
+    "pgVGap": 74,
+    "pgThumbH": 413,
     "postersCols": 3,
     "postersHConf": 1,
     "postersWConf": 0,
@@ -3787,8 +3748,10 @@
     "projGlyph": "✳",
     "projGlyphColor": "@colorMuted",
     "projGlyphGap": 10,
-    "reelTintColor": "#ffffff",
-    "reelTintOpacity": 0,
+    "reelOn": true,
+    "reelSource": "internal",
+    "reelFile": "general\/ArtReelPortfolioMuted-02-Web.mp4",
+    "reelEmbed": "https:\/\/vimeo.com\/1136277012",
     "reelMarkerGlyph": "🢓",
     "reelMarkerSize": 43,
     "reelMarkerAnim": true,
@@ -3801,8 +3764,8 @@
     "reelMarkerContentY": 0,
     "reelMarkerTbY": 24,
     "reelMarkerTbAlign": "left",
-    "titleStackRowH": 70,
-    "titleStackOffset": -41,
+    "titleStackRowH": 60,
+    "titleStackOffset": -46,
     "titleStackX": 30,
     "titleBlur1": 5,
     "titleBlur2": 10,
@@ -3851,19 +3814,19 @@
     "filterFxStagger": 65,
     "filterLand": "first",
     "filterSelGlyphOn": true,
-    "filterSelGlyph": "‹‹",
-    "filterSelGlyphSide": "right",
+    "filterSelGlyph": "›",
+    "filterSelGlyphSide": "left",
     "filterSelGlyphPush": true,
     "filterSelGlyphSize": 100,
     "filterSelGlyphGap": 8,
     "filterSelGlyphY": 0,
     "filterSelGlyphTravel": 24,
     "filterSelGlyphDur": 600,
-    "filterTbAlign": "right",
+    "filterTbAlign": "left",
     "filterShowAll": true,
     "filterTags": [
       "all",
-      "art-direction",
+      "game-art",
       "tech-art",
       "animation",
       "illustration"
@@ -3873,15 +3836,16 @@
     "titleInactiveSelectable": false,
     "listInactiveSelectable": true,
     "titleColor": "@colorText",
-    "titleHoverScale": 1.15,
+    "titleHoverScale": 1.05,
     "titleHoverColor": "@colorHighlight",
     "projectHidden": {
-      "matilena": true
+      "matilena": true,
+      "lightricks": true
     },
     "projectOrder": [
       "bloom",
-      "being",
       "loop-troupe",
+      "being",
       "consumania",
       "playground",
       "imprint",
@@ -3891,11 +3855,12 @@
       "the-last-question",
       "lightricks",
       "trial-and-error",
-      "matilena"
+      "matilena",
+      "illustrations"
     ],
     "miniX": 36,
     "miniY": 39,
-    "miniMaxW": 500,
+    "miniMaxW": 550,
     "miniColor": "#000000",
     "homeInvertText": true,
     "miniInvertOver": true,
@@ -3965,17 +3930,23 @@
         },
         "flow": "strict",
         "info": {
-          "desc": "Little loops, big personalities. Using 3D character design, environmental storytelling and sound design, I built tiny, complete worlds where the characters say nothing while feeling instantly relatable. Sound on! 🔊\n\u003cbr>\u003cbr>\nModelled, rigged, and animated in Blender.\n"
+          "desc": "Little loops, big personalities. Using 3D character design, environmental storytelling and sound design, I built tiny, complete worlds where the characters say nothing while feeling instantly relatable. Sound on! 🔊\n\u003cbr>\u003cbr>\nModelled, rigged, and animated in Blender.\n",
+          "tags": [
+            "animation",
+            "game-art",
+            "character-design",
+            "3d"
+          ]
         }
       },
       "being": {
         "info": {
           "tags": [
-            "games",
-            "art-direction",
+            "visual-development",
+            "game-art",
             "tech-art",
             "game-design",
-            "tag",
+            "scripting",
             "3d"
           ],
           "desc": "Being is a puzzle game that explores consciousness, community, and identity through colorful, object-driven worlds.\n\u003cbr>\u003cbr>\nSolo-developed as my design thesis at Bezalel Academy of Arts and Design. Sandberg Design Award winner, and \u003ca href=\"https:\/\/www.midnighteast.com\/mag\/?p=53527\" target=\"_blank\" rel=\"noopener\">Best Project\u003c\/a> at TISFF 2022."
@@ -3991,11 +3962,10 @@
       "imprint": {
         "info": {
           "tags": [
-            "games",
-            "art-direction",
+            "visual-development",
+            "game-art",
             "tech-art",
             "game-design",
-            "tag",
             "3d"
           ],
           "desc": "An interactive narrative experience that moves through liminal spaces, uncovering echoes of forgotten moments and those who came before - a symbolic reflection on cultural isolation, integration, and what we leave behind for others.\u003cbr>\u003cbr>Solo-developed as my master's thesis at The Royal Danish Academy - now a work in progress."
@@ -4073,9 +4043,9 @@
       "combotics": {
         "info": {
           "tags": [
-            "games",
             "animation",
-            "tag",
+            "game-art",
+            "game-design",
             "2d"
           ],
           "desc": "Inspired by a passion for combos and a lifetime's worth of tics - I developed, animated, and designed the game with one goal - score as many combo(tic)s as you can before time runs out."
@@ -4092,10 +4062,10 @@
         "info": {
           "desc": "Step into a futuristic mega-mart and stick to your shopping list... or spiral into unstoppable shopping madness!\n\u003cbr>\u003cbr>\nI art directed and developed Consumania at the Royal Danish Academy - shaping its visual identity, guiding artists, modelling 3D assets, and building the systems behind the technical mayhem.",
           "tags": [
-            "games",
             "art-direction",
+            "game-art",
             "tech-art",
-            "tag",
+            "scripting",
             "3d"
           ]
         },
@@ -4131,7 +4101,13 @@
       },
       "bloom": {
         "info": {
-          "desc": "At \u003ca href=\"https:\/\/www.dadiu.dk\/games\/bloom\" target=\"_blank\" rel=\"noopener\">DADIU,\u003c\/a> I art directed Bloom - a musical puzzle game about planting flowers on desolate planets. I guided 3D artists and shaped the visual language of characters, flora, and shader driven environments.\n\u003cbr>\u003cbr>\nBloom was visually designed to facilitate discovery, reward curiosity, and reinforce the player's emotional journey of growth and renewal."
+          "desc": "At \u003ca href=\"https:\/\/www.dadiu.dk\/games\/bloom\" target=\"_blank\" rel=\"noopener\">DADIU,\u003c\/a> I art directed Bloom - a musical puzzle game about planting flowers on desolate planets. I led the 3D art department in a 14-member team and shaped the visual language of characters, flora, and shader driven environments.\n\u003cbr>\u003cbr>\nBloom was visually designed to facilitate discovery, reward curiosity, and reinforce the player's emotional journey of growth and renewal.",
+          "tags": [
+            "art-direction",
+            "game-art",
+            "tech-art",
+            "3d"
+          ]
         },
         "blocks": {
           "image|Banner_054.jpg#0": {
@@ -4265,7 +4241,13 @@
           }
         ],
         "info": {
-          "desc": "Tryst: 'A secret rendezvous between lovers'.\u003cbr>\u003cbr>A minimalist co-op explorer: 2 players in opposite worlds search one another by sending signals. I contributed to game design, concept art, and tech art by building shaders in Unity."
+          "desc": "Tryst: 'A secret rendezvous between lovers'.\u003cbr>\u003cbr>A minimalist co-op explorer: 2 players in opposite worlds search one another by sending signals. I contributed to game design, concept art, and tech art by building shaders in Unity.",
+          "tags": [
+            "visual-development",
+            "tech-art",
+            "concept-art",
+            "3d"
+          ]
         },
         "blocks": {}
       },
@@ -4278,7 +4260,13 @@
           }
         ],
         "info": {
-          "desc": "Trial and Error is a true crime interactive experience based on real cases, inspired by the Innocence Project. Read the files and testimonies, find the evidence and make a decision: guilty or innocent.\n\u003cbr>\u003cbr>\nWorking in \u003ca href=\"https:\/\/www.linkedin.com\/company\/israel-gamehub\/\" target=\"_blank\" rel=\"noopener\">Game Hub\u003c\/a>’s incubator alongside \u003ca href=\"https:\/\/dinarina.itch.io\/\" target=\"_blank\" rel=\"noopener\">Dinara Abdullina,\u003c\/a> I designed shaders and lighting, optimizing visual cohesion. I also contributed to level design and technical implementation using Unity's visual scripting and Playmaker."
+          "desc": "Trial and Error is a true crime interactive experience based on real cases, inspired by the Innocence Project. Read the files and testimonies, find the evidence and make a decision: guilty or innocent.\n\u003cbr>\u003cbr>\nWorking in \u003ca href=\"https:\/\/www.linkedin.com\/company\/israel-gamehub\/\" target=\"_blank\" rel=\"noopener\">Game Hub\u003c\/a>’s incubator alongside \u003ca href=\"https:\/\/dinarina.itch.io\/\" target=\"_blank\" rel=\"noopener\">Dinara Abdullina,\u003c\/a> I designed shaders and lighting, optimizing visual cohesion. I also contributed to level design and technical implementation using Unity's visual scripting and Playmaker.",
+          "tags": [
+            "tech-art",
+            "level-design",
+            "scripting",
+            "3d"
+          ]
         },
         "blocks": {
           "image|Screenshot1014-web.jpg#0": {
@@ -4375,7 +4363,14 @@
       },
       "the-last-question": {
         "info": {
-          "desc": "Concept art for a speculative tower builder, inspired by Isaac Asimov's short story 'The Last Question'. It depicts mankind's entropic universal expansion through several stages of mechanical, organic, and abstract growth."
+          "desc": "Concept art for a speculative tower builder, inspired by Isaac Asimov's short story 'The Last Question'. It depicts mankind's entropic universal expansion through several stages of mechanical, organic, and abstract growth.",
+          "tags": [
+            "visual-development",
+            "game-art",
+            "concept-art",
+            "illustration",
+            "3d"
+          ]
         },
         "flow": "strict",
         "blocks": {
@@ -4386,7 +4381,13 @@
       },
       "noodle": {
         "info": {
-          "desc": "Character concept and frame-by-frame 2D animation for a platformer game, featuring noodle-themed idle, walking, running, and jumping actions."
+          "desc": "Character concept and frame-by-frame 2D animation for a platformer game, featuring noodle-themed idle, walking, running, and jumping actions.",
+          "tags": [
+            "animation",
+            "game-art",
+            "character-design",
+            "2d"
+          ]
         },
         "blocks": {
           "image|terrainsquare.gif#0": {
@@ -4442,7 +4443,34 @@
           }
         },
         "info": {
-          "desc": "Illustrated posters, characters, comic strips, cover art, and print design - everything 2D."
+          "desc": "Illustrated posters, characters, comic strips, cover art, and print design - everything 2D.",
+          "tags": [
+            "illustration",
+            "visual-development",
+            "character-design",
+            "2d"
+          ]
+        }
+      },
+      "playground": {
+        "info": {
+          "tags": [
+            "animation",
+            "motion-design",
+            "3d",
+            "2d"
+          ],
+          "title": "Animation Lab",
+          "slug": "animation-lab"
+        }
+      },
+      "matilena": {
+        "info": {
+          "tags": [
+            "game-design",
+            "visual-development",
+            "2d"
+          ]
         }
       }
     },
@@ -4506,9 +4534,9 @@
     "aboutMarginX": 40,
     "aboutMarginY": 40,
     "aboutSplit": 45,
-    "aboutTextMaxW": 530,
+    "aboutTextMaxW": 497,
     "aboutMetaMaxW": 0,
-    "aboutText": "As a visual designer I create characters, environments, and moving narratives that emphasize stylistic play while bringing a light touch to complex subjects. I've art directed and shaped art for independent games, mentored students in game design, and designed motion graphics for music and tech. I'm currently open to new projects and collaborations; \u003ca href=\"mailto:mkalterr@gmail.com\">say hi!\u003c\/a>",
+    "aboutText": "I'm a game artist in Copenhagen making characters, worlds, and animated narratives where stylistic play and visual storytelling grow side by side. I've art directed and crafted the look of indie games, taught game design students, and created motion graphics for music and tech. Currently open to new collaborations. \u003ca href=\"mailto:mkalterr@gmail.com\">Say hi!\u003c\/a>",
     "aboutHeroShow": true,
     "aboutHeroSize": 100,
     "aboutStackGap": 40,
@@ -4586,12 +4614,12 @@
         "title": "Education",
         "items": [
           [
-            "B.Des Visual Communication",
-            "- Bezalel Academy of Arts and Design, 2016–2020"
-          ],
-          [
             "MA Visual Game and Media Design",
             "- Royal Danish Academy, 2023–2025"
+          ],
+          [
+            "B.Des Visual Communication",
+            "- Bezalel Academy of Arts and Design, 2016–2020"
           ]
         ]
       },
@@ -4653,8 +4681,8 @@
         "emoji": "🧑‍🎨"
       },
       {
-        "key": "visual-design",
-        "label": "Visual Design",
+        "key": "visual-development",
+        "label": "Visual Development",
         "emoji": "🎨"
       },
       {
@@ -4668,9 +4696,9 @@
         "emoji": "🦊"
       },
       {
-        "key": "comics",
-        "label": "Comics",
-        "emoji": "🗨️"
+        "key": "game-art",
+        "label": "Game Art",
+        "emoji": "👾"
       },
       {
         "key": "tech-art",
@@ -4681,10 +4709,6 @@
         "key": "motion-design",
         "label": "Motion Design",
         "emoji": "🫨"
-      },
-      {
-        "key": "frame-by-frame",
-        "label": "Frame by Frame"
       },
       {
         "key": "brand-design",
@@ -4708,7 +4732,8 @@
       },
       {
         "key": "solo-dev",
-        "label": "Solo Dev"
+        "label": "Solo Dev",
+        "emoji": "🥷"
       },
       {
         "key": "level-design",
@@ -4716,8 +4741,8 @@
         "emoji": "🏂"
       },
       {
-        "key": "tag",
-        "label": "Development",
+        "key": "scripting",
+        "label": "Scripting",
         "emoji": "🏗️"
       }
     ],
@@ -4726,8 +4751,8 @@
     "titleOpacityD2": 0,
     "titleOpacityD3": 0,
     "titleBlurD2": 17,
-    "titleOpacityU1": 0.5,
-    "titleOpacityU2": 0.3,
+    "titleOpacityU1": 0,
+    "titleOpacityU2": 0,
     "titleSizeU3": 0.4,
     "titleSizeU2": 0.6,
     "titleOpacityU3": 0,
@@ -4749,7 +4774,14 @@
     "tagEmojiSide": "left",
     "filterEmojiOn": false,
     "filterEmojiSide": "right",
-    "filterSelGlyphMode": "emoji"
+    "filterSelGlyphMode": "emoji",
+    "aboutHeroSrc": "playground\/Jumpdude-Alpha-Web.gif",
+    "galRowHAlign": "justify",
+    "galRowJustify": "height",
+    "galInfoPosX": 221,
+    "galInfoWidth": 550,
+    "galleryOn": false,
+    "pgPushDir": "vertical"
   }/*EDITMODE-END*/;
 
   /* COLOUR TOKEN REFERENCES — any colour tweak may hold a reference to one of
@@ -4821,7 +4853,7 @@
         }
         else if (/^(https?:|mailto:)/i.test(tgt)) { href = tgt; ext = /^https?:/i.test(tgt); }
         else if (tgt === 'about') href = '#/about';
-        else if (tgt) href = '#/project/' + tgt;
+        else if (tgt) href = window.projHash ? window.projHash(tgt) : '#/project/' + tgt;
         var st = '';
         var c = resolveColorRef(L.color, t), h = resolveColorRef(L.hoverColor, t);
         if (c) st += '--bl-c:' + c + ';';
@@ -5476,6 +5508,7 @@
     var changed = false, PL = window.PROJ_LAYOUT || {};
     (window.projects || []).forEach(function (p) {
       if (!p.__orig) p.__orig = { year: p.year, desc: p.desc, tags: (p.tags || []).slice(), thumb: p.thumb, thumbRatio: p.thumbRatio };
+      if (!('title' in p.__orig)) p.__orig.title = p.title;
       var info = (PL[p.id] && PL[p.id].info) || {};
       var y = info.year != null ? info.year : p.__orig.year;
       var d = info.desc != null ? info.desc : p.__orig.desc;
@@ -5489,9 +5522,52 @@
       var tr = info.thumb ? undefined : p.__orig.thumbRatio;
       if (p.thumb !== th) { thumbChanged = true; p.thumb = th; }
       p.thumbRatio = tr;
+      /* TITLE (Page content → Title): info.title replaces the authored title
+         everywhere (home list + title stack, gallery, project page, mobile).
+         A change also rebuilds the home display (thumbChanged flag). */
+      var ti = (info.title != null && String(info.title).trim() !== '') ? String(info.title) : p.__orig.title;
+      if (p.title !== ti) { p.title = ti; changed = true; thumbChanged = true; }
     });
     return changed;
   }
+  /* URL NAME (Page content → URL name): info.slug is an ALIAS for a project's
+     address — #/project/<slug> — while its internal id (data, assets folder,
+     settings) stays the same. The old #/project/<id> keeps working and is
+     rewritten to the alias in place (replaceState, no extra history entry).
+     A slug is lower-case a–z 0–9 and dashes; one that clashes with another
+     project's id or URL name is ignored (the id is used). Shared by desktop
+     (portfolio.js) + mobile (mobile-app.js) + bio links + the toolbar hero. */
+  function cleanSlug(v) {
+    return String(v || '').toLowerCase().trim().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  }
+  window.cleanProjSlug = cleanSlug;
+  function rawSlug(id) {
+    var PL = window.PROJ_LAYOUT || {};
+    return cleanSlug(PL[id] && PL[id].info && PL[id].info.slug);
+  }
+  window.projSlug = function (id) {
+    var sl = rawSlug(id);
+    if (!sl || sl === id) return id;
+    var clash = (window.projects || []).some(function (q) { return q.id !== id && (q.id === sl || rawSlug(q.id) === sl); });
+    return clash ? id : sl;
+  };
+  window.projIdFromSlug = function (sl) {
+    var ps = window.projects || [];
+    for (var i = 0; i < ps.length; i++) if (window.projSlug(ps[i].id) === sl) return ps[i].id;
+    for (var j = 0; j < ps.length; j++) if (ps[j].id === sl) return ps[j].id;   /* old address */
+    return sl;
+  };
+  window.projHash = function (id) { return '#/project/' + window.projSlug(id); };
+  /* the address bar always shows the project's current URL name */
+  window.syncProjHash = function () {
+    var m = /^#\/project\/([^/?#]+)/.exec(location.hash || '');
+    if (!m) return;
+    /* the project ON SCREEN (set by the router) wins: after a live URL-name
+       edit the old alias in the bar no longer resolves by itself */
+    var id = window.__curProjId || window.projIdFromSlug(decodeURIComponent(m[1]));
+    var want = window.projHash(id);
+    if (want !== location.hash) { try { history.replaceState(history.state, '', want); } catch (e) {} }
+  };
   var thumbChanged = false;
   window.applyProjInfo = applyProjInfo;
   /* true once after an applyProjInfo() that swapped any project's thumbnail */
@@ -5692,6 +5768,8 @@
     window.PG_PUSH_AREA          = (t.pgPushArea != null ? t.pgPushArea : 1.5);
     window.PG_PUSH_MIN           = (t.pgPushMin != null ? t.pgPushMin : 0.4);
     window.PG_PUSH_ON            = (t.pgPushOn !== false);
+    /* push direction: 'all' | 'horizontal' | 'vertical' (screen axes) */
+    window.PG_PUSH_DIR           = (t.pgPushDir === 'horizontal' || t.pgPushDir === 'vertical' ? t.pgPushDir : 'all');
     window.PG_UNSEL_PAUSE        = (t.pgUnselPause === true);
     (function () {
       var rs = document.documentElement.style, f = [];
@@ -5776,9 +5854,17 @@
     /* HOME REEL (hero) — size within the content window + its own DOWN-only
        scroll marker. Read by js/home-intro.js (marker) and CSS (--reel-size). */
     r.setProperty('--reel-size', (t.reelSize != null ? t.reelSize : 100) / 100);
-    /* colour wash over the video: 0% = invisible, 100% = the flat colour */
-    r.setProperty('--reel-tint', t.reelTintColor || '#000000');
-    r.setProperty('--reel-tint-op', (t.reelTintOpacity != null ? t.reelTintOpacity : 0) / 100);
+    /* REEL SOURCE (Reel → Show video / Source): 'embed' (a Vimeo / YouTube
+       URL in an iframe) or 'internal' (a file in assets/ in a <video>);
+       Show video off = 'off' — nothing plays but the layout (box, full page,
+       scroll choreography) is untouched. js/home-intro.js applySource() loads
+       / unloads the right element. */
+    window.REEL_MODE = t.reelOn === false ? 'off' : (t.reelSource === 'embed' ? 'embed' : 'internal');
+    window.REEL_EMBED = t.reelEmbed || 'https://vimeo.com/1136277012';
+    window.REEL_FILE = t.reelFile || 'general/ArtReelPortfolioMuted-02-Web.mp4';
+    document.documentElement.classList.toggle('reel-src-embed', window.REEL_MODE === 'embed');
+    document.documentElement.classList.toggle('reel-src-internal', window.REEL_MODE === 'internal');
+    if (window.HomeIntro && window.HomeIntro.applySource) window.HomeIntro.applySource();
     /* FULL-PAGE mode (desktop only; the mobile app has its own layout) */
     var reelFull = !!t.reelFull && !window.__MOBILE__;
     document.documentElement.classList.toggle('reel-full', reelFull);
@@ -5960,6 +6046,11 @@
     window.GALR_HOVER_SCALE = (t.galRowHoverScale != null ? t.galRowHoverScale : 1.1);
     window.GALR_ROW_OFFSET = (t.galRowRowOffset != null ? t.galRowRowOffset : 0);
     window.GALR_COL_OFFSET = (t.galRowColOffset != null ? t.galRowColOffset : 0);
+    /* horizontal align of the rows (free aspect): left | center | right |
+       justify, and how justify works: 'spacing' (gaps grow) | 'height' (rows
+       rescale). Applied by GalleryDisplay.relayout below. */
+    window.GALR_HALIGN  = (t.galRowHAlign || 'left');
+    window.GALR_JUSTIFY = (t.galRowJustify === 'height' ? 'height' : 'spacing');
     r.setProperty('--gal-hover-scale', (t.galHoverScale != null ? t.galHoverScale : 1.05));
     /* "Show hover scale" preview toggle — pre-scale every thumb to hovered size */
     (function () {
@@ -5995,10 +6086,11 @@
                  ? window.GalleryDisplay.scaleFactor() : 1;
       r.setProperty('--galr-x', ((t.galRowX != null ? t.galRowX : 40) * gs) + 'px');
       r.setProperty('--galr-y', ((t.galRowY != null ? t.galRowY : 120)) + 'px');
-      /* info-text position relative to the thumbnail center (scaled so it stays
-         proportional to the shrinking tile) */
-      r.setProperty('--gal-info-x', ((t.galInfoX != null ? t.galInfoX : 0) * gs) + 'px');
-      r.setProperty('--gal-info-y', ((t.galInfoY != null ? t.galInfoY : 0) * gs) + 'px');
+      /* the one info block: X from the content section's left (scaled like the
+         rows), Y fixed px from the top, Width (scaled) */
+      r.setProperty('--gal-info-px', ((t.galInfoPosX != null ? t.galInfoPosX : 93) * gs) + 'px');
+      r.setProperty('--gal-info-py', ((t.galInfoPosY != null ? t.galInfoPosY : 180)) + 'px');
+      r.setProperty('--gal-info-w',  ((t.galInfoWidth != null ? t.galInfoWidth : 600) * gs) + 'px');
       /* info-text SIZES scale with the content-section width too, so the text
          keeps the same size RELATIVE to the thumbnails as the window scales —
          the composition (position + size vs. tiles) is preserved. Re-applied on
@@ -6013,10 +6105,9 @@
     window.GAL_INFO_MINI   = (t.galInfoMini  !== false);
     window.GAL_INFO_TAGS   = (t.galInfoTags  !== false);
     window.GAL_INFO_ALIGN  = (t.galInfoAlign || 'center');
-    window.GAL_INFO_X      = (t.galInfoX != null ? t.galInfoX : 0);
-    window.GAL_INFO_Y      = (t.galInfoY != null ? t.galInfoY : 0);
-    window.GAL_INFO_ALWAYS = !!t.galInfoAlways;
-    window.GAL_INFO_POS    = (t.galInfoPos && typeof t.galInfoPos === 'object') ? t.galInfoPos : {};
+    window.GAL_INFO_PX     = (t.galInfoPosX  != null ? t.galInfoPosX  : 93);
+    window.GAL_INFO_PY     = (t.galInfoPosY  != null ? t.galInfoPosY  : 180);
+    window.GAL_INFO_W      = (t.galInfoWidth != null ? t.galInfoWidth : 600);
     r.setProperty('--gal-title-leading', (t.galTitleLeading != null ? t.galTitleLeading : 1.4));
     /* Per-state media treatment. `filter` collapses to the literal `none` when
        the state is a no-op (saturation 1 + no blur): a live filter isolates every
@@ -6062,7 +6153,7 @@
        drag. Order / column-count / row-count changes are handled by a full
        rebuild via galLayoutKeys (relayout returns false → deferred build). */
     if (window.GalleryDisplay && window.GalleryDisplay.relayout) window.GalleryDisplay.relayout();
-    /* always-show info + per-project offsets are applied to the live tiles */
+    /* re-render the open info block (part toggles / sizes / align) */
     if (window.GalleryDisplay && window.GalleryDisplay.refreshInfo) window.GalleryDisplay.refreshInfo();
 
     /* ── PILL STYLING (filters + tags) ──
@@ -6428,6 +6519,14 @@
       r.setProperty('--inv-border',    invColor('#cccccc'));  /* tag border ≈ #ccc */
     })();
 
+    /* GALLERY ON/OFF (Gallery Display → Enable gallery): off hides the switch
+       button (html.no-gallery) and keeps the home page on the list display —
+       a visitor's remembered gallery choice is ignored, and an open gallery
+       switches back to the list. */
+    window.GALLERY_ON = (t.galleryOn !== false);
+    document.documentElement.classList.toggle('no-gallery', !window.GALLERY_ON);
+    if (!window.GALLERY_ON && window.DISPLAY_MODE === 'gallery' && window.setDisplayMode) window.setDisplayMode('list');
+
     /* display-switch button (List ⇄ Gallery) — position + glyphs */
     r.setProperty('--disp-x', (t.dispX != null ? t.dispX : 28) + 'px');
     r.setProperty('--disp-y', (t.dispY != null ? t.dispY : 28) + 'px');
@@ -6494,6 +6593,7 @@
       if (lj === window.__projLayoutJ) return;
       var first = window.__projLayoutJ == null;
       window.__projLayoutJ = lj;
+      if (!first && window.syncProjHash) window.syncProjHash();   /* URL name edited live — before the refreshes, which read the address */
       if (!first && window.rerenderProjectContent) window.rerenderProjectContent();
       if (!first && infoChanged && window.refreshProjectLeft) window.refreshProjectLeft();
       /* a swapped thumbnail → rebuild the home display (list / gallery) or the
@@ -7971,6 +8071,15 @@
      project that uses it. */
   window.__tagDefsAuthored = tagDefs.map(function (d) { return { key: d.key, label: d.label }; });
   window.tagDefs = tagDefs;
+  /* LOOSE ASSETS — files in assets/ that no project page uses, listed here so
+     the Tweaks file pickers (bioVideoOptions: hero files, thumbnails, bio
+     hover media) can offer them. Paths relative to assets/. */
+  window.LOOSE_ASSETS = [
+    'playground/Jumpdude-b.gif',
+    'playground/Jumpdude-Alpha-Web.gif',
+    'playground/LTX_Shapes_Single_1080.mp4',
+    'general/ArtReelPortfolioMuted-02-Web.mp4'
+  ];
   /* label + emoji with one space, emoji on `side` ('left' | 'right') */
   window.withEmoji = function (label, emoji, on, side) {
     if (!on || !emoji) return label;
@@ -8087,15 +8196,15 @@
      The ?v= stamp is a CACHE BUSTER: a stale viewer that re-fetched index.html but
      served cached copies of these scripts renders the page with OLD behaviour and
      no error. Bump the date when a script change must be guaranteed to land. -->
-<script src="js/list-gallery.js?v=20261116a"></script>
-<script src="js/gallery-display.js?v=20261117a"></script>
+<script src="js/list-gallery.js?v=20261218a"></script>
+<script src="js/gallery-display.js?v=20261218b"></script>
 <script src="js/adaptive-invert.js?v=20261107a"></script>
-<script src="js/playground-gallery.js?v=20261107b"></script>
+<script src="js/playground-gallery.js?v=20261218b"></script>
 <script src="js/posters-gallery.js?v=20261103a"></script>
-<script src="js/home-intro.js?v=20261109b"></script>
-<script src="js/portfolio.js?v=20261117c"></script>
-<script src="js/mobile-app.js?v=20261117a"></script>
-<script src="js/media-power.js?v=20261102b"></script>
+<script src="js/home-intro.js?v=20261218a"></script>
+<script src="js/portfolio.js?v=20261218d"></script>
+<script src="js/mobile-app.js?v=20261218a"></script>
+<script src="js/media-power.js?v=20261122a"></script>
 
 <!-- MOBILE HARNESS MODE (editor only; inert for visitors) - index.html hosts the
      phone-frame preview in an iframe instead of rendering the site. The point is
@@ -8198,7 +8307,7 @@
     ['https://unpkg.com/@babel/standalone@7.29.0/babel.min.js',
      'sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y']
   ];
-  var JSX = ['js/tweaks-panel.jsx?v=20261102b', 'js/tweaks-app.jsx?v=20261117d'];
+  var JSX = ['js/tweaks-panel.jsx?v=20261102b', 'js/tweaks-app.jsx?v=20261218e'];
   var bootP = null, onKey = null;
 
   function load(url, integrity) {
@@ -8223,14 +8332,23 @@
     bootP = LIBS.reduce(function (p, l) {
       return p.then(function () { return load(l[0], l[1]); });
     }, Promise.resolve()).then(function () {
-      /* Babel only auto-transforms text/babel tags that exist when IT loads, so
-         the panel sources are appended after and transformed explicitly. */
-      JSX.forEach(function (src) {
-        var s = document.createElement('script');
-        s.type = 'text/babel'; s.src = src;
-        document.body.appendChild(s);
+      /* Fetch + transform the panel sources ourselves and run each as a plain
+         script, in order. NOT <script type="text/babel"> + transformScriptTags:
+         Babel also re-runs every text/babel tag on DOMContentLoaded if it
+         loaded before that event (a cached Babel when the host's activate
+         arrives early), which executed both files TWICE → two React roots →
+         two Tweaks panels. With no text/babel tags there is nothing to re-run. */
+      return Promise.all(JSX.map(function (src) {
+        return fetch(src).then(function (r) { return r.text(); });
+      })).then(function (texts) {
+        texts.forEach(function (code, i) {
+          var out = window.Babel.transform(code, { presets: ['react'], filename: JSX[i].split('?')[0] }).code;
+          var s = document.createElement('script');
+          s.textContent = out + '\n//# sourceURL=' + JSX[i].split('?')[0];
+          document.body.appendChild(s);
+        });
       });
-      window.Babel.transformScriptTags();
+    }).then(function () {
       return ready();
     }).then(function () {
       if (onKey) {                          /* the panel owns ` from here on */
