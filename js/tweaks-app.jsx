@@ -1423,241 +1423,248 @@
         {gal ? (
           <div style={note}>Gallery page — its media layout lives in the Playground gallery / Posters sections; only the toolbar is edited here.</div>
         ) : null}
-        {p && !gal ? (
-          <TweakRadio label="Empty space" value={strict ? 'strict' : 'fill'}
-                      options={[{ value: 'strict', label: 'Allow (exact order)' }, { value: 'fill', label: 'Fill gaps' }]}
-                      onChange={(v) => save({ ...L, flow: v })} />
-        ) : null}
-        {p && !gal ? (
-          <div style={{ ...note, marginTop: -4 }}>
-            {strict
-              ? 'Blocks follow the list exactly. A Left block followed by a Both block leaves the right side empty; use "Start on a new row" to leave a gap anywhere.'
-              : 'Later single-column blocks move up to fill any empty cell (the original behaviour).'}
-          </div>
-        ) : null}
-        {p && !gal ? (
-          <TweakRadio label="Per row (page default)" value={L.per === 3 ? 3 : 2}
-                      options={[{ value: 2, label: '2' }, { value: 3, label: '3' }]}
-                      onChange={(v) => { const n = { ...L }; if (v === 3) n.per = 3; else delete n.per; save(n); }} />
-        ) : null}
-        {p && !gal ? (
-          <div style={{ ...note, marginTop: -4 }}>How many side-by-side blocks fit in a row. Any block can override it (its own Per row).</div>
-        ) : null}
-        {items.map((it, i) => {
-          const b = it.b, o = ov[it.key] || {};
-          const defP = pcDefaultPlace(b);
-          const perDef = (b.per || L.per) === 3 ? 3 : 2;
-          const per = o.per ? (o.per === 3 ? 3 : 2) : perDef;
-          const place = (o.place === 'middle' && per !== 3) ? defP : (o.place || defP);
-          const isText = b.type === 'text' && !b.html;
-          const mode = (isText && o.mode === 'beside' && place !== 'right' && place !== 'center') ? 'beside' : 'stack';
-          const opts = (defP === 'auto' ? [{ value: 'auto', label: 'Auto' }] : [])
-            .concat(per === 3
-              ? [{ value: 'left', label: 'Left' }, { value: 'middle', label: 'Middle' }, { value: 'right', label: 'Right' }, { value: 'center', label: 'Center' }, { value: 'both', label: 'Full' }]
-              : [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }, { value: 'both', label: 'Both' }]);
-          return (
-            <div key={it.key} onMouseEnter={() => hl(it.key)} onMouseLeave={() => hl(null)}>
-              <TweakSection label={(i + 1) + '. ' + pcLabel(b) + (o.hidden ? '  (hidden)' : '')} sub collapsible defaultOpen={false}>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <button type="button" style={btn} disabled={i === 0} onClick={() => move(i, -1)}>↑ Up</button>
-                  <button type="button" style={btn} disabled={i === items.length - 1} onClick={() => move(i, 1)}>↓ Down</button>
-                </div>
-                <TweakToggle label="Show" value={!o.hidden}
-                             onChange={(v) => setBlock(it.key, { hidden: v ? null : true })} />
-                {i > 0 ? (
-                  <TweakToggle label="Start on a new row" value={!!o.newRow}
-                               onChange={(v) => setBlock(it.key, { newRow: v ? true : null })} />
-                ) : null}
-                {PC_FULL_ONLY[b.type] ? (
-                  <div style={note}>Always spans the full width.</div>
-                ) : (
-                  <>
-                    <TweakRadio label="Per row" value={per}
-                                options={[{ value: 2, label: '2' }, { value: 3, label: '3' }]}
-                                onChange={(v) => setBlock(it.key, { per: v === perDef ? null : v, place: (v !== 3 && o.place === 'middle') ? null : o.place })} />
-                    <TweakRadio label="Columns" value={mode === 'beside' ? 'both' : place} options={opts}
-                                onChange={(v) => setBlock(it.key, { place: v === defP ? null : v, mode: (v === 'right' || v === 'center' || v === 'middle') ? null : o.mode })} />
-                  </>
-                )}
-                {b.type === 'row' ? <div style={note}>Its {(b.images || []).length} items always sit side by side inside the chosen columns.</div> : null}
-                {b.type === 'slideshow' ? (
-                  <TweakSelect label="Box ratio" value={o.ssRatio || b.ratio || '16/9'}
-                               options={[
-                                 { value: '21/9', label: '21:9 — wide' }, { value: '16/9', label: '16:9 — landscape' },
-                                 { value: '3/2', label: '3:2 — landscape' }, { value: '4/3', label: '4:3 — landscape' },
-                                 { value: '5/4', label: '5:4 — landscape' }, { value: '1/1', label: '1:1 — square' },
-                                 { value: '4/5', label: '4:5 — portrait' }, { value: '3/4', label: '3:4 — portrait' },
-                                 { value: '2/3', label: '2:3 — portrait' }, { value: '9/16', label: '9:16 — tall' }
-                               ]}
-                               onChange={(v) => setBlock(it.key, { ssRatio: v === (b.ratio || '16/9') ? null : v })} />
-                ) : null}
-                <TweakSlider label="Space above" value={o.spaceAbove || 0} min={0} max={400} step={2} unit="px"
-                             onChange={(v) => setBlock(it.key, { spaceAbove: v || null })} />
-                <TweakSlider label="Space below" value={o.spaceBelow || 0} min={0} max={400} step={2} unit="px"
-                             onChange={(v) => setBlock(it.key, { spaceBelow: v || null })} />
-                {(o.spaceAbove || o.spaceBelow) && rowInfo[it.key] && rowInfo[it.key].length ? (
-                  <div style={{ ...note, marginTop: -4 }}>Shares its row — only this block moves. Set the same on {rowInfo[it.key].map(pcLabel).join(', ')} to move the whole row.</div>
-                ) : null}
-                {PC_SIZABLE[b.type] ? (() => {
-                  const mates = rowInfo[it.key];
-                  const strict = window.projStrictFlow ? window.projStrictFlow(p) : (L.flow ? L.flow !== 'fill' : !!(L.order || Object.keys(ov).length));
-                  const lone = !mates || !mates.length;
-                  const canSize = strict || place === 'both' || place === 'center';
-                  return canSize ? (
-                    <>
-                      <TweakSlider label="Size" value={o.size != null ? o.size : (b.size != null ? b.size : 100)} min={40} max={200} step={5} unit="%"
-                                   onChange={(v) => setBlock(it.key, { size: v === (b.size != null ? b.size : 100) ? null : v })} />
-                      <div style={{ ...note, marginTop: -4 }}>
-                        {!lone
-                          ? 'Shares its row with ' + mates.map(pcLabel).join(', ') + ' — the row splits by their sizes.'
-                          : place === 'both' ? 'Alone on its row — below 100% narrows it (centred).'
-                          : place === 'middle' ? 'Alone on its row — size grows it from the centre (up to the full row).'
-                          : 'Alone on its row — size sets its width (up to the full row).'}
+        {(p && !gal) || items.length ? (
+          /* PAGE CONTENT — the page-wide layout rules, then every block */
+          <TweakSection label="Page content" sub collapsible defaultOpen={false}>
+            {p && !gal ? (
+              <>
+                <TweakSection label="Empty space" sub collapsible defaultOpen={false}>
+                  <TweakRadio label="Empty space" value={strict ? 'strict' : 'fill'}
+                              options={[{ value: 'strict', label: 'Allow (exact order)' }, { value: 'fill', label: 'Fill gaps' }]}
+                              onChange={(v) => save({ ...L, flow: v })} />
+                  <div style={{ ...note, marginTop: -4 }}>
+                    {strict
+                      ? 'Blocks follow the list exactly. A Left block followed by a Both block leaves the right side empty; use "Start on a new row" to leave a gap anywhere.'
+                      : 'Later single-column blocks move up to fill any empty cell (the original behaviour).'}
+                  </div>
+                </TweakSection>
+                <TweakSection label="Per row" sub collapsible defaultOpen={false}>
+                  <TweakRadio label="Per row (page default)" value={L.per === 3 ? 3 : 2}
+                              options={[{ value: 2, label: '2' }, { value: 3, label: '3' }]}
+                              onChange={(v) => { const n = { ...L }; if (v === 3) n.per = 3; else delete n.per; save(n); }} />
+                  <div style={{ ...note, marginTop: -4 }}>How many side-by-side blocks fit in a row. Any block can override it (its own Per row).</div>
+                </TweakSection>
+              </>
+            ) : null}
+            <TweakSection label="Individual content" sub collapsible defaultOpen={false}>
+              {items.map((it, i) => {
+                const b = it.b, o = ov[it.key] || {};
+                const defP = pcDefaultPlace(b);
+                const perDef = (b.per || L.per) === 3 ? 3 : 2;
+                const per = o.per ? (o.per === 3 ? 3 : 2) : perDef;
+                const place = (o.place === 'middle' && per !== 3) ? defP : (o.place || defP);
+                const isText = b.type === 'text' && !b.html;
+                const mode = (isText && o.mode === 'beside' && place !== 'right' && place !== 'center') ? 'beside' : 'stack';
+                const opts = (defP === 'auto' ? [{ value: 'auto', label: 'Auto' }] : [])
+                  .concat(per === 3
+                    ? [{ value: 'left', label: 'Left' }, { value: 'middle', label: 'Middle' }, { value: 'right', label: 'Right' }, { value: 'center', label: 'Center' }, { value: 'both', label: 'Full' }]
+                    : [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }, { value: 'both', label: 'Both' }]);
+                return (
+                  <div key={it.key} onMouseEnter={() => hl(it.key)} onMouseLeave={() => hl(null)}>
+                    <TweakSection label={(i + 1) + '. ' + pcLabel(b) + (o.hidden ? '  (hidden)' : '')} sub collapsible defaultOpen={false}>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <button type="button" style={btn} disabled={i === 0} onClick={() => move(i, -1)}>↑ Up</button>
+                        <button type="button" style={btn} disabled={i === items.length - 1} onClick={() => move(i, 1)}>↓ Down</button>
                       </div>
-                    </>
-                  ) : <div style={note}>Size needs "Empty space: Allow" (or a Both / Center placement).</div>;
-                })() : null}
-                {b.type === 'slideshow' ? (() => {
-                  /* slides stored relative to assets/ ("bloom/Banner_054.jpg") */
-                  const opts = bioVideoOptions().map((op) => ({ value: decodeURIComponent(op.value.replace(/^assets\//, '')), label: op.label }));
-                  const toRel = (src) => (String(src).indexOf('/') !== -1 ? src : p.id + '/' + src);
-                  const cur = (Array.isArray(o.slides) ? o.slides : (b.images || []).map(toRel));
-                  const setS = (n) => setBlock(it.key, { slides: n });
-                  return (
-                    <TweakSection label="Slideshow" sub collapsible defaultOpen={false}>
-                      {cur.map((src, j) => (
-                        <div key={j} style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <TweakSelect label={'Slide ' + (j + 1)} value={src || ''}
-                                         options={[{ value: '', label: 'Choose…' }, ...opts]}
-                                         onChange={(v) => setS(cur.map((x2, k2) => (k2 === j ? v : x2)))} />
-                          </div>
-                          <button type="button" style={{ ...btn, padding: '0 7px' }} disabled={j === 0}
-                                  onClick={() => { const n = cur.slice(); [n[j - 1], n[j]] = [n[j], n[j - 1]]; setS(n); }}>↑</button>
-                          <button type="button" style={{ ...btn, padding: '0 7px', color: '#b5482f' }}
-                                  onClick={() => setS(cur.filter((_, k2) => k2 !== j))}>×</button>
-                        </div>
-                      ))}
-                      <button type="button" style={{ ...btn, alignSelf: 'flex-start' }} onClick={() => setS([...cur, ''])}>+ Add slide</button>
-                      <TweakSlider label="Speed" value={o.ssSpeed != null ? o.ssSpeed : (b.speed != null ? b.speed : 40)}
-                                   min={-300} max={300} step={1} unit="px/s"
-                                   onChange={(v) => setBlock(it.key, { ssSpeed: v })} />
-                      <div style={{ ...note, marginTop: -4 }}>Positive drifts right, negative drifts left, 0 holds still.</div>
-                      <TweakToggle label="Start from end" value={o.ssFromEnd != null ? o.ssFromEnd === true : b.fromEnd === true}
-                                   onChange={(v) => setBlock(it.key, { ssFromEnd: v === (b.fromEnd === true) ? null : v })} />
-                      <div style={{ ...note, marginTop: -4 }}>On page load the slideshow starts at its end, with the last image at the right edge.</div>
-                      <TweakToggle label="Start when in view" value={o.ssWaitView != null ? o.ssWaitView === true : b.waitView === true}
-                                   onChange={(v) => setBlock(it.key, { ssWaitView: v === (b.waitView === true) ? null : v })} />
-                      <div style={{ ...note, marginTop: -4 }}>Holds still until the page is scrolled to the slideshow, then starts drifting.</div>
-                      <TweakSlider label="Gap" value={o.ssGap != null ? o.ssGap : (b.gap || 0)}
-                                   min={0} max={80} step={1} unit="px"
-                                   onChange={(v) => setBlock(it.key, { ssGap: v })} />
-                      <TweakToggle label="Interactive" value={o.ssInteractive != null ? o.ssInteractive === true : b.interactive === true}
-                                   onChange={(v) => setBlock(it.key, { ssInteractive: v === (b.interactive === true) ? null : v })} />
-                      <div style={note}>Keeps drifting, and the viewer can also move through the images: arrows, dragging, or a sideways trackpad swipe. The drift pauses briefly after each move.</div>
-                      {(o.ssInteractive != null ? o.ssInteractive === true : b.interactive === true) ? (
-                        <TweakSection label="Glyph" sub collapsible defaultOpen={false}>
-                          <TweakText label="Glyph" value={o.ssArrow != null && o.ssArrow !== '' ? o.ssArrow : (b.arrow || '\u2192')}
-                                     placeholder="→"
-                                     onChange={(v) => setBlock(it.key, { ssArrow: v ? v : null })} />
-                          <div style={{ ...note, marginTop: -4 }}>It should point right (use Rotation if it doesn't); the left one is the same glyph, flipped.</div>
-                          <TweakSlider label="Size" value={o.ssArrowSize != null ? o.ssArrowSize : (b.arrowSize || 28)}
-                                       min={8} max={120} step={1} unit="px"
-                                       onChange={(v) => setBlock(it.key, { ssArrowSize: v })} />
-                          <TweakRadio  label="Rotation" value={String((((Math.round(((o.ssArrowRot != null ? o.ssArrowRot : b.arrowRot) || 0) / 90)) % 4) + 4) % 4 * 90)}
-                                       options={[{ value: '0', label: '0°' }, { value: '90', label: '90°' }, { value: '180', label: '180°' }, { value: '270', label: '270°' }]}
-                                       onChange={(v) => setBlock(it.key, { ssArrowRot: Number(v) || null })} />
-                          <TweakSlider label="X offset" value={o.ssArrowX != null ? o.ssArrowX : (b.arrowX != null ? b.arrowX : 4)}
-                                       min={0} max={300} step={1} unit="px"
-                                       onChange={(v) => setBlock(it.key, { ssArrowX: v })} />
-                          <div style={{ ...note, marginTop: -4 }}>Distance of each glyph from its edge of the slideshow.</div>
-                          <ColorHexRow label="Color" value={o.ssArrowColor || b.arrowColor || '#111111'}
-                                       onChange={(v) => setBlock(it.key, { ssArrowColor: v })} />
-                          <ColorHexRow label="Hover color" value={o.ssArrowHover || b.arrowHover || o.ssArrowColor || b.arrowColor || '#111111'}
-                                       onChange={(v) => setBlock(it.key, { ssArrowHover: v })} />
-                        </TweakSection>
+                      <TweakToggle label="Show" value={!o.hidden}
+                                   onChange={(v) => setBlock(it.key, { hidden: v ? null : true })} />
+                      {i > 0 ? (
+                        <TweakToggle label="Start on a new row" value={!!o.newRow}
+                                     onChange={(v) => setBlock(it.key, { newRow: v ? true : null })} />
                       ) : null}
-                      <TweakSection label="Divider" sub collapsible defaultOpen={false}>
-                        <TweakToggle label="Divider" value={o.ssDiv != null ? o.ssDiv === true : b.divider === true}
-                                     onChange={(v) => setBlock(it.key, { ssDiv: v === (b.divider === true) ? null : v })} />
-                        <div style={{ ...note, marginTop: -4 }}>A glyph between the last slide and the first, so it's clear where the slideshow starts and ends.</div>
-                        {(o.ssDiv != null ? o.ssDiv === true : b.divider === true) ? (
+                      {PC_FULL_ONLY[b.type] ? (
+                        <div style={note}>Always spans the full width.</div>
+                      ) : (
+                        <>
+                          <TweakRadio label="Per row" value={per}
+                                      options={[{ value: 2, label: '2' }, { value: 3, label: '3' }]}
+                                      onChange={(v) => setBlock(it.key, { per: v === perDef ? null : v, place: (v !== 3 && o.place === 'middle') ? null : o.place })} />
+                          <TweakRadio label="Columns" value={mode === 'beside' ? 'both' : place} options={opts}
+                                      onChange={(v) => setBlock(it.key, { place: v === defP ? null : v, mode: (v === 'right' || v === 'center' || v === 'middle') ? null : o.mode })} />
+                        </>
+                      )}
+                      {b.type === 'row' ? <div style={note}>Its {(b.images || []).length} items always sit side by side inside the chosen columns.</div> : null}
+                      {b.type === 'slideshow' ? (
+                        <TweakSelect label="Box ratio" value={o.ssRatio || b.ratio || '16/9'}
+                                     options={[
+                                       { value: '21/9', label: '21:9 — wide' }, { value: '16/9', label: '16:9 — landscape' },
+                                       { value: '3/2', label: '3:2 — landscape' }, { value: '4/3', label: '4:3 — landscape' },
+                                       { value: '5/4', label: '5:4 — landscape' }, { value: '1/1', label: '1:1 — square' },
+                                       { value: '4/5', label: '4:5 — portrait' }, { value: '3/4', label: '3:4 — portrait' },
+                                       { value: '2/3', label: '2:3 — portrait' }, { value: '9/16', label: '9:16 — tall' }
+                                     ]}
+                                     onChange={(v) => setBlock(it.key, { ssRatio: v === (b.ratio || '16/9') ? null : v })} />
+                      ) : null}
+                      <TweakSlider label="Space above" value={o.spaceAbove || 0} min={0} max={400} step={2} unit="px"
+                                   onChange={(v) => setBlock(it.key, { spaceAbove: v || null })} />
+                      <TweakSlider label="Space below" value={o.spaceBelow || 0} min={0} max={400} step={2} unit="px"
+                                   onChange={(v) => setBlock(it.key, { spaceBelow: v || null })} />
+                      {(o.spaceAbove || o.spaceBelow) && rowInfo[it.key] && rowInfo[it.key].length ? (
+                        <div style={{ ...note, marginTop: -4 }}>Shares its row — only this block moves. Set the same on {rowInfo[it.key].map(pcLabel).join(', ')} to move the whole row.</div>
+                      ) : null}
+                      {PC_SIZABLE[b.type] ? (() => {
+                        const mates = rowInfo[it.key];
+                        const strict = window.projStrictFlow ? window.projStrictFlow(p) : (L.flow ? L.flow !== 'fill' : !!(L.order || Object.keys(ov).length));
+                        const lone = !mates || !mates.length;
+                        const canSize = strict || place === 'both' || place === 'center';
+                        return canSize ? (
                           <>
-                            <TweakToggle label="Top glyph" value={o.ssDivTop != null ? o.ssDivTop !== false : b.divTop !== false}
-                                         onChange={(v) => setBlock(it.key, { ssDivTop: v ? null : false })} />
-                            <TweakToggle label="Middle glyph" value={o.ssDivMid != null ? o.ssDivMid !== false : b.divMid !== false}
-                                         onChange={(v) => setBlock(it.key, { ssDivMid: v ? null : false })} />
-                            <TweakToggle label="Bottom glyph" value={o.ssDivBot != null ? o.ssDivBot !== false : b.divBot !== false}
-                                         onChange={(v) => setBlock(it.key, { ssDivBot: v ? null : false })} />
-                            <div style={{ ...note, marginTop: -4 }}>Top and bottom sit midway between the middle glyph and the slideshow's upper / lower edge.</div>
-                            <TweakText label="Glyph" value={o.ssDivGlyph != null && o.ssDivGlyph !== '' ? o.ssDivGlyph : (b.divGlyph || '\u2726')}
-                                       placeholder="✦"
-                                       onChange={(v) => setBlock(it.key, { ssDivGlyph: v ? v : null })} />
-                            <TweakSlider label="Size" value={o.ssDivSize != null ? o.ssDivSize : (b.divSize || 28)}
-                                         min={8} max={200} step={1} unit="px"
-                                         onChange={(v) => setBlock(it.key, { ssDivSize: v })} />
-                            <ColorHexRow label="Color" value={o.ssDivColor || b.divColor || '#111111'}
-                                         onChange={(v) => setBlock(it.key, { ssDivColor: v })} />
-                            <TweakSlider label="Spacing" value={o.ssDivSpace != null ? o.ssDivSpace : (b.divSpace != null ? b.divSpace : 160)}
-                                         min={0} max={800} step={2} unit="px"
-                                         onChange={(v) => setBlock(it.key, { ssDivSpace: v })} />
-                            <div style={{ ...note, marginTop: -4 }}>The space between the last and first slide; the glyph sits in its centre.</div>
+                            <TweakSlider label="Size" value={o.size != null ? o.size : (b.size != null ? b.size : 100)} min={40} max={200} step={5} unit="%"
+                                         onChange={(v) => setBlock(it.key, { size: v === (b.size != null ? b.size : 100) ? null : v })} />
+                            <div style={{ ...note, marginTop: -4 }}>
+                              {!lone
+                                ? 'Shares its row with ' + mates.map(pcLabel).join(', ') + ' — the row splits by their sizes.'
+                                : place === 'both' ? 'Alone on its row — below 100% narrows it (centred).'
+                                : place === 'middle' ? 'Alone on its row — size grows it from the centre (up to the full row).'
+                                : 'Alone on its row — size sets its width (up to the full row).'}
+                            </div>
                           </>
-                        ) : null}
-                      </TweakSection>
+                        ) : <div style={note}>Size needs "Empty space: Allow" (or a Both / Center placement).</div>;
+                      })() : null}
+                      {b.type === 'slideshow' ? (() => {
+                        /* slides stored relative to assets/ ("bloom/Banner_054.jpg") */
+                        const opts = bioVideoOptions().map((op) => ({ value: decodeURIComponent(op.value.replace(/^assets\//, '')), label: op.label }));
+                        const toRel = (src) => (String(src).indexOf('/') !== -1 ? src : p.id + '/' + src);
+                        const cur = (Array.isArray(o.slides) ? o.slides : (b.images || []).map(toRel));
+                        const setS = (n) => setBlock(it.key, { slides: n });
+                        return (
+                          <TweakSection label="Slideshow" sub collapsible defaultOpen={false}>
+                            {cur.map((src, j) => (
+                              <div key={j} style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <TweakSelect label={'Slide ' + (j + 1)} value={src || ''}
+                                               options={[{ value: '', label: 'Choose…' }, ...opts]}
+                                               onChange={(v) => setS(cur.map((x2, k2) => (k2 === j ? v : x2)))} />
+                                </div>
+                                <button type="button" style={{ ...btn, padding: '0 7px' }} disabled={j === 0}
+                                        onClick={() => { const n = cur.slice(); [n[j - 1], n[j]] = [n[j], n[j - 1]]; setS(n); }}>↑</button>
+                                <button type="button" style={{ ...btn, padding: '0 7px', color: '#b5482f' }}
+                                        onClick={() => setS(cur.filter((_, k2) => k2 !== j))}>×</button>
+                              </div>
+                            ))}
+                            <button type="button" style={{ ...btn, alignSelf: 'flex-start' }} onClick={() => setS([...cur, ''])}>+ Add slide</button>
+                            <TweakSlider label="Speed" value={o.ssSpeed != null ? o.ssSpeed : (b.speed != null ? b.speed : 40)}
+                                         min={-300} max={300} step={1} unit="px/s"
+                                         onChange={(v) => setBlock(it.key, { ssSpeed: v })} />
+                            <div style={{ ...note, marginTop: -4 }}>Positive drifts right, negative drifts left, 0 holds still.</div>
+                            <TweakToggle label="Start from end" value={o.ssFromEnd != null ? o.ssFromEnd === true : b.fromEnd === true}
+                                         onChange={(v) => setBlock(it.key, { ssFromEnd: v === (b.fromEnd === true) ? null : v })} />
+                            <div style={{ ...note, marginTop: -4 }}>On page load the slideshow starts at its end, with the last image at the right edge.</div>
+                            <TweakToggle label="Start when in view" value={o.ssWaitView != null ? o.ssWaitView === true : b.waitView === true}
+                                         onChange={(v) => setBlock(it.key, { ssWaitView: v === (b.waitView === true) ? null : v })} />
+                            <div style={{ ...note, marginTop: -4 }}>Holds still until the page is scrolled to the slideshow, then starts drifting.</div>
+                            <TweakSlider label="Gap" value={o.ssGap != null ? o.ssGap : (b.gap || 0)}
+                                         min={0} max={80} step={1} unit="px"
+                                         onChange={(v) => setBlock(it.key, { ssGap: v })} />
+                            <TweakToggle label="Interactive" value={o.ssInteractive != null ? o.ssInteractive === true : b.interactive === true}
+                                         onChange={(v) => setBlock(it.key, { ssInteractive: v === (b.interactive === true) ? null : v })} />
+                            <div style={note}>Keeps drifting, and the viewer can also move through the images: arrows, dragging, or a sideways trackpad swipe. The drift pauses briefly after each move.</div>
+                            {(o.ssInteractive != null ? o.ssInteractive === true : b.interactive === true) ? (
+                              <TweakSection label="Glyph" sub collapsible defaultOpen={false}>
+                                <TweakText label="Glyph" value={o.ssArrow != null && o.ssArrow !== '' ? o.ssArrow : (b.arrow || '\u2192')}
+                                           placeholder="→"
+                                           onChange={(v) => setBlock(it.key, { ssArrow: v ? v : null })} />
+                                <div style={{ ...note, marginTop: -4 }}>It should point right (use Rotation if it doesn't); the left one is the same glyph, flipped.</div>
+                                <TweakSlider label="Size" value={o.ssArrowSize != null ? o.ssArrowSize : (b.arrowSize || 28)}
+                                             min={8} max={120} step={1} unit="px"
+                                             onChange={(v) => setBlock(it.key, { ssArrowSize: v })} />
+                                <TweakRadio  label="Rotation" value={String((((Math.round(((o.ssArrowRot != null ? o.ssArrowRot : b.arrowRot) || 0) / 90)) % 4) + 4) % 4 * 90)}
+                                             options={[{ value: '0', label: '0°' }, { value: '90', label: '90°' }, { value: '180', label: '180°' }, { value: '270', label: '270°' }]}
+                                             onChange={(v) => setBlock(it.key, { ssArrowRot: Number(v) || null })} />
+                                <TweakSlider label="X offset" value={o.ssArrowX != null ? o.ssArrowX : (b.arrowX != null ? b.arrowX : 4)}
+                                             min={0} max={300} step={1} unit="px"
+                                             onChange={(v) => setBlock(it.key, { ssArrowX: v })} />
+                                <div style={{ ...note, marginTop: -4 }}>Distance of each glyph from its edge of the slideshow.</div>
+                                <ColorHexRow label="Color" value={o.ssArrowColor || b.arrowColor || '#111111'}
+                                             onChange={(v) => setBlock(it.key, { ssArrowColor: v })} />
+                                <ColorHexRow label="Hover color" value={o.ssArrowHover || b.arrowHover || o.ssArrowColor || b.arrowColor || '#111111'}
+                                             onChange={(v) => setBlock(it.key, { ssArrowHover: v })} />
+                              </TweakSection>
+                            ) : null}
+                            <TweakSection label="Divider" sub collapsible defaultOpen={false}>
+                              <TweakToggle label="Divider" value={o.ssDiv != null ? o.ssDiv === true : b.divider === true}
+                                           onChange={(v) => setBlock(it.key, { ssDiv: v === (b.divider === true) ? null : v })} />
+                              <div style={{ ...note, marginTop: -4 }}>A glyph between the last slide and the first, so it's clear where the slideshow starts and ends.</div>
+                              {(o.ssDiv != null ? o.ssDiv === true : b.divider === true) ? (
+                                <>
+                                  <TweakToggle label="Top glyph" value={o.ssDivTop != null ? o.ssDivTop !== false : b.divTop !== false}
+                                               onChange={(v) => setBlock(it.key, { ssDivTop: v ? null : false })} />
+                                  <TweakToggle label="Middle glyph" value={o.ssDivMid != null ? o.ssDivMid !== false : b.divMid !== false}
+                                               onChange={(v) => setBlock(it.key, { ssDivMid: v ? null : false })} />
+                                  <TweakToggle label="Bottom glyph" value={o.ssDivBot != null ? o.ssDivBot !== false : b.divBot !== false}
+                                               onChange={(v) => setBlock(it.key, { ssDivBot: v ? null : false })} />
+                                  <div style={{ ...note, marginTop: -4 }}>Top and bottom sit midway between the middle glyph and the slideshow's upper / lower edge.</div>
+                                  <TweakText label="Glyph" value={o.ssDivGlyph != null && o.ssDivGlyph !== '' ? o.ssDivGlyph : (b.divGlyph || '\u2726')}
+                                             placeholder="✦"
+                                             onChange={(v) => setBlock(it.key, { ssDivGlyph: v ? v : null })} />
+                                  <TweakSlider label="Size" value={o.ssDivSize != null ? o.ssDivSize : (b.divSize || 28)}
+                                               min={8} max={200} step={1} unit="px"
+                                               onChange={(v) => setBlock(it.key, { ssDivSize: v })} />
+                                  <ColorHexRow label="Color" value={o.ssDivColor || b.divColor || '#111111'}
+                                               onChange={(v) => setBlock(it.key, { ssDivColor: v })} />
+                                  <TweakSlider label="Spacing" value={o.ssDivSpace != null ? o.ssDivSpace : (b.divSpace != null ? b.divSpace : 160)}
+                                               min={0} max={800} step={2} unit="px"
+                                               onChange={(v) => setBlock(it.key, { ssDivSpace: v })} />
+                                  <div style={{ ...note, marginTop: -4 }}>The space between the last and first slide; the glyph sits in its centre.</div>
+                                </>
+                              ) : null}
+                            </TweakSection>
+                          </TweakSection>
+                        );
+                      })() : null}
+                      {b.type === 'row' ? (() => {
+                        /* the row's images, stored relative to assets/ like slideshow
+                           slides; the resolver maps each back onto its authored entry
+                           (keeping per-item w / maxW / scale) when the file matches */
+                        const opts = bioVideoOptions().map((op) => ({ value: decodeURIComponent(op.value.replace(/^assets\//, '')), label: op.label }));
+                        const toRel = (src) => (!src ? '' : String(src).indexOf('/') !== -1 ? src : p.id + '/' + src);
+                        const cur = (Array.isArray(o.rowImages) ? o.rowImages : (b.images || []).map((im) => toRel(typeof im === 'string' ? im : (im && im.src))));
+                        const setR = (n) => setBlock(it.key, { rowImages: n });
+                        return (
+                          <TweakSection label="Images" sub collapsible defaultOpen={false}>
+                            {cur.map((src, j) => (
+                              <div key={j} style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <TweakSelect label={'Image ' + (j + 1)} value={src || ''}
+                                               options={[{ value: '', label: 'Choose…' }, ...opts]}
+                                               onChange={(v) => setR(cur.map((x2, k2) => (k2 === j ? v : x2)))} />
+                                </div>
+                                <button type="button" style={{ ...btn, padding: '0 7px' }} disabled={j === 0}
+                                        onClick={() => { const n = cur.slice(); [n[j - 1], n[j]] = [n[j], n[j - 1]]; setR(n); }}>↑</button>
+                                <button type="button" style={{ ...btn, padding: '0 7px', color: '#b5482f' }}
+                                        onClick={() => setR(cur.filter((_, k2) => k2 !== j))}>×</button>
+                              </div>
+                            ))}
+                            <button type="button" style={{ ...btn, alignSelf: 'flex-start' }} onClick={() => setR([...cur, ''])}>+ Add image</button>
+                            <div style={note}>Images sit side by side at one shared height, widths by their proportions.</div>
+                          </TweakSection>
+                        );
+                      })() : null}
+                      {isText ? (
+                        <>
+                          {place !== 'right' && place !== 'center' ? (
+                            <TweakRadio label="Layout" value={mode}
+                                        options={[{ value: 'stack', label: 'Title over body' }, { value: 'beside', label: 'Title beside body' }]}
+                                        onChange={(v) => setBlock(it.key, { mode: v === 'beside' ? 'beside' : null })} />
+                          ) : null}
+                          {mode === 'beside' ? <div style={note}>Title in the left column, body in the right — spans both columns.</div> : null}
+                          <TweakText label="Title" value={o.title != null ? o.title : (b.title || '')}
+                                     onChange={(v) => setBlock(it.key, { title: v === (b.title || '') ? null : v })} />
+                          <TweakText label="Body" multiline value={o.body != null ? o.body : (b.body || '')}
+                                     onChange={(v) => setBlock(it.key, { body: v === (b.body || '') ? null : v })} />
+                          {(o.title != null || o.body != null) ? (
+                            <button type="button" style={{ ...btn, alignSelf: 'flex-start' }}
+                                    onClick={() => setBlock(it.key, { title: null, body: null })}>Restore original text</button>
+                          ) : null}
+                        </>
+                      ) : null}
                     </TweakSection>
-                  );
-                })() : null}
-                {b.type === 'row' ? (() => {
-                  /* the row's images, stored relative to assets/ like slideshow
-                     slides; the resolver maps each back onto its authored entry
-                     (keeping per-item w / maxW / scale) when the file matches */
-                  const opts = bioVideoOptions().map((op) => ({ value: decodeURIComponent(op.value.replace(/^assets\//, '')), label: op.label }));
-                  const toRel = (src) => (!src ? '' : String(src).indexOf('/') !== -1 ? src : p.id + '/' + src);
-                  const cur = (Array.isArray(o.rowImages) ? o.rowImages : (b.images || []).map((im) => toRel(typeof im === 'string' ? im : (im && im.src))));
-                  const setR = (n) => setBlock(it.key, { rowImages: n });
-                  return (
-                    <TweakSection label="Images" sub collapsible defaultOpen={false}>
-                      {cur.map((src, j) => (
-                        <div key={j} style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <TweakSelect label={'Image ' + (j + 1)} value={src || ''}
-                                         options={[{ value: '', label: 'Choose…' }, ...opts]}
-                                         onChange={(v) => setR(cur.map((x2, k2) => (k2 === j ? v : x2)))} />
-                          </div>
-                          <button type="button" style={{ ...btn, padding: '0 7px' }} disabled={j === 0}
-                                  onClick={() => { const n = cur.slice(); [n[j - 1], n[j]] = [n[j], n[j - 1]]; setR(n); }}>↑</button>
-                          <button type="button" style={{ ...btn, padding: '0 7px', color: '#b5482f' }}
-                                  onClick={() => setR(cur.filter((_, k2) => k2 !== j))}>×</button>
-                        </div>
-                      ))}
-                      <button type="button" style={{ ...btn, alignSelf: 'flex-start' }} onClick={() => setR([...cur, ''])}>+ Add image</button>
-                      <div style={note}>Images sit side by side at one shared height, widths by their proportions.</div>
-                    </TweakSection>
-                  );
-                })() : null}
-                {isText ? (
-                  <>
-                    {place !== 'right' && place !== 'center' ? (
-                      <TweakRadio label="Layout" value={mode}
-                                  options={[{ value: 'stack', label: 'Title over body' }, { value: 'beside', label: 'Title beside body' }]}
-                                  onChange={(v) => setBlock(it.key, { mode: v === 'beside' ? 'beside' : null })} />
-                    ) : null}
-                    {mode === 'beside' ? <div style={note}>Title in the left column, body in the right — spans both columns.</div> : null}
-                    <TweakText label="Title" value={o.title != null ? o.title : (b.title || '')}
-                               onChange={(v) => setBlock(it.key, { title: v === (b.title || '') ? null : v })} />
-                    <TweakText label="Body" multiline value={o.body != null ? o.body : (b.body || '')}
-                               onChange={(v) => setBlock(it.key, { body: v === (b.body || '') ? null : v })} />
-                    {(o.title != null || o.body != null) ? (
-                      <button type="button" style={{ ...btn, alignSelf: 'flex-start' }}
-                              onClick={() => setBlock(it.key, { title: null, body: null })}>Restore original text</button>
-                    ) : null}
-                  </>
-                ) : null}
-              </TweakSection>
-            </div>
-          );
-        })}
+                  </div>
+                );
+              })}
+            </TweakSection>
+          </TweakSection>
+        ) : null}
         {p && touched ? (
           <button type="button" style={{ ...btn, alignSelf: 'flex-start', color: '#b5482f' }}
                   onClick={() => { const n = { ...layout }; delete n[p.id]; setTweak('projLayout', n); }}>Reset this page to original</button>
