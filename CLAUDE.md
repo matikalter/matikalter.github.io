@@ -1921,6 +1921,11 @@ titles smaller). Notable groupings:
   dropdown [Margin X, Margin Y, Column align], then Images, Expanded media,
   Texts, Dividers, Toolbar spacing, Buttons) and "Individual page content"
   (the per-project editor, formerly "Page content"; ProjectContentEditor).
+  Inside Individual page content: the Project picker, Title / URL name,
+  Thumbnail, Toolbar (year/tags/description/buttons), then ONE "Page content"
+  dropdown holding "Empty space" (flow strict/fill), "Per row" (page default
+  2/3) and "Individual content" (the numbered block list — texts, images,
+  rows, slideshows…), followed by "Reset this page to original".
   Paths below that say "Project page → X" for the shared dropdowns now read
   "Project page → General project settings → X", and "Page content" means
   "Individual page content".
@@ -2652,3 +2657,13 @@ HOVER RESOLUTION: hiRes() grows the hovered tile's canvas backing store to layou
 devicePixelRatio (capped at the clip's native videoWidth) and redraws it immediately; unhover
 restores w0×h0. Canvases carry an inline CSS height so the swap never shifts layout; each
 canvas element holds its entry as el._cv. Non-hovered tiles still draw at 1× layout size.
+
+## Link preview (LinkedIn / social cards)
+Static <meta> tags right after <title> in index.html (crawlers don't run JS):
+description, og:type/site_name/url/title/description, og:image
+https://matikalter.com/assets/general/og-preview.jpg (1200×627 JPG, ~90 KB —
+frame 0 of being/BeingsSmallXS2.gif, sharp centre + blurred-cover side fill),
+og:image:width/height/alt, twitter:card summary_large_image. The site is
+matikalter.com (GitHub Pages, repo matikalter/matikalter.github.io; the owner
+pushes by hand with GitHub Desktop). After changing the image or text, re-run
+the URL through linkedin.com/post-inspector to refresh LinkedIn's cache.
